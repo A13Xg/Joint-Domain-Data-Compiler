@@ -144,7 +144,7 @@ roadmap work.
 
 - Sort by time.
 - Swap coordinates.
-- Remove invalid or duplicate points.
+- Remove invalid coordinates, untimed points, or duplicate points.
 - Decimate and simplify.
 - Moving-average smoothing.
 - Shift timestamps and elevation.
@@ -156,6 +156,21 @@ roadmap work.
 - Undo and redo using dataset snapshots.
 - Before/after previews for destructive operations and in-session versioned operation history.
 - Median and Hampel elevation filters.
+- Outlier repair that refits only the channels that tripped and iterates detection to a fixed point,
+  so a repair followed by a re-scan finds nothing new at the same spot.
+- Gap filling gated on a motion profile (person, ground vehicle, boat, fast/slow aircraft, helicopter).
+- Three progressive presets plus a custom value for every threshold, tuned to the track's platform
+  and cadence; auto-suggested values are marked with a wand, and the report records each choice.
+- A recommended repair order with live status, prerequisite warnings with one-click fixes, and
+  follow-up suggestions after each change, so repairs never undo one another.
+
+## Platforms and Track Health
+
+Each imported track gets a platform — person, ground vehicle, boat, fast plane, slow plane,
+helicopter, or unconstrained — detected from its motion and confirmed on an import summary card
+(start, stop, elapsed, point count). The platform sets the Track Health thresholds and every
+suggested transform value. A failed check can be overridden behind a confirmation, excluding it
+from the score like a not-applicable check.
 
 Recipe UI, additional advanced filters and memory-efficient history remain roadmap work.
 
@@ -285,7 +300,7 @@ one. See `CONTRIBUTING.md` for the full walkthrough.
 
 ## Testing
 
-The default suite currently includes 101 deterministic TypeScript regression harnesses covering
+The default suite currently includes 109 deterministic TypeScript regression harnesses covering
 analytics, linked visualization helpers, selection, transforms, fusion, resampling, compute
 protocol/runtime, project archives/migrations, diagnostics, recipes/plugins, geodesy, 3D
 geometry, parsers (including EAG TSPI with geographic sanity and midnight-crossing tests), bounded property/fuzz cases and exports.

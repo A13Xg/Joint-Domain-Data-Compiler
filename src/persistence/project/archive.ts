@@ -1,3 +1,5 @@
+import { isPlatformId } from '../../core/platform/platforms'
+import { TRACK_HEALTH_CHECK_IDS } from '../../core/quality/trackHealthTypes'
 import { isValidLat, isValidLon, type Dataset, type TrackPoint } from '../../core/model'
 import { fingerprintDataset } from '../../core/recipes/hash'
 import type { OperationRecord, Recipe } from '../../core/recipes/model'
@@ -15,6 +17,7 @@ import {
   type ProjectManifest,
 } from './manifest'
 import { errorMessage } from '../../core/errors'
+import { logger } from '../../core/logger'
 
 export interface ProjectDatasetHistory {
   past: Dataset[]
@@ -384,6 +387,12 @@ function materializePersistedArchive(value: Record<string, unknown>): ProjectArc
     if (isUnsafeObjectKey(datasetId)) throw new Error('History references an unsafe dataset id')
     const current = datasets.find((dataset) => dataset.id === datasetId)
     if (!current) throw new Error(`History references missing dataset ${datasetId}`)
+    // Undo history is rebuilt by re-running recorded operations. When an
+    // operation has since been fixed or re-versioned, its recorded output can no
+    // longer be reproduced; the track itself is stored as a full snapshot and
+    // still opens, so only that dataset's undo history is given up — loudly —
+    // rather than refusing the whole project.
+    try {
     const past: Dataset[] = stored.checkpoint ? [stored.checkpoint] : []
     let pastBase = stored.checkpoint
     for (const delta of stored.past) {
@@ -398,6 +407,10 @@ function materializePersistedArchive(value: Record<string, unknown>): ProjectArc
       future.push(futureBase)
     }
     histories[datasetId] = { past, future }
+    } catch (error) {
+      logger.warn('project', `Undo history for ${current.name} could not be rebuilt and was cleared: ${errorMessage(error)}`)
+      histories[datasetId] = { past: [], future: [] }
+    }
   }
   const archive = { ...value, schemaVersion: 2, datasets, histories } as ProjectArchive
   return validateProjectArchive(archive)
@@ -427,10 +440,13 @@ function replayDelta(base: Dataset, delta: PersistedDelta, datasetId: string): D
   return output
 }
 
+/** Dataset labels a history step may change without touching the data (validated again after patching). */
+const PATCHABLE_LABELS: readonly string[] = ['platform', 'platformSource', 'healthOverrides']
+
 function applyPatches(base: Dataset, patches: PersistedDelta['patches'], datasetId: string): Dataset {
   const output = structuredClone(base) as unknown as Record<string, unknown>
   for (const patch of patches ?? []) {
-    if (!Array.isArray(patch.path) || patch.path.length === 0 || patch.path[0] !== 'points' && patch.path[0] !== 'name' && patch.path[0] !== 'channels' && patch.path[0] !== 'warnings' && patch.path[0] !== 'metadata') {
+    if (!Array.isArray(patch.path) || patch.path.length === 0 || patch.path[0] !== 'points' && patch.path[0] !== 'name' && patch.path[0] !== 'channels' && patch.path[0] !== 'warnings' && patch.path[0] !== 'metadata' && !PATCHABLE_LABELS.includes(patch.path[0] ?? '')) {
       throw new Error(`History ${datasetId} contains an invalid patch path`)
     }
     let target: Record<string, unknown> | unknown[] = output
@@ -513,6 +529,13 @@ function validateDataset(value: unknown): asserts value is Dataset {
       if (isUnsafeObjectKey(reason)) throw new Error(`Dataset ${value.id} droppedCounts key is unsafe`)
       requireFinite(count, `Dataset ${value.id} droppedCounts.${reason}`)
       if (count < 0) throw new Error(`Dataset ${value.id} droppedCounts.${reason} must not be negative`)
+    }
+  }
+  if (value.platform !== undefined && !isPlatformId(value.platform)) throw new Error(`Dataset ${value.id} platform is not a known platform`)
+  if (value.platformSource !== undefined && value.platformSource !== 'auto' && value.platformSource !== 'user') throw new Error(`Dataset ${value.id} platformSource must be auto or user`)
+  if (value.healthOverrides !== undefined) {
+    if (!Array.isArray(value.healthOverrides) || !value.healthOverrides.every((id) => typeof id === 'string' && (TRACK_HEALTH_CHECK_IDS as readonly string[]).includes(id))) {
+      throw new Error(`Dataset ${value.id} healthOverrides must list known Track Health check ids`)
     }
   }
   for (const point of value.points) validatePoint(point, value.id)

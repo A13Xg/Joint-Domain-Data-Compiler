@@ -2,7 +2,7 @@
 // track into a shape the rest of the toolset can reason about.
 
 import {
-  clipTimeRange, dejitterTimestamps, dropInvalid, sortByTime, swapLatLon, withPoints,
+  clipTimeRange, dejitterTimestamps, dropInvalid, dropUntimed, sortByTime, swapLatLon, withPoints,
   type DuplicateTimestampPolicy, type UntimedPointPolicy,
 } from '../transforms'
 import type { OperationDefinition } from '../recipes/model'
@@ -41,11 +41,24 @@ export const dropInvalidOperation: OperationDefinition<Record<string, never>> = 
   id: 'drop-invalid',
   version: 1,
   label: 'Drop invalid coordinates',
-  description: 'Remove points whose latitude or longitude falls outside the valid range.',
+  description: 'Remove points whose latitude or longitude is missing or falls outside the valid range. Does not remove untimed points — use Drop untimed points.',
   validateParams: (value) => validateNoParams(value, 'Drop invalid coordinates'),
   execute: ({ dataset, scope }) => {
     rejectScope(scope, 'Drop invalid coordinates')
     const result = dropInvalid(dataset.points)
+    return { dataset: withPoints(dataset, result.points), summary: result.summary }
+  },
+}
+
+export const dropUntimedOperation: OperationDefinition<Record<string, never>> = {
+  id: 'drop-untimed',
+  version: 1,
+  label: 'Drop untimed points',
+  description: 'Remove points that carry no timestamp (for example CSV rows whose time would not parse). Fill gaps, outlier reconstruction and fixed-rate resampling all need every point timed.',
+  validateParams: (value) => validateNoParams(value, 'Drop untimed points'),
+  execute: ({ dataset, scope }) => {
+    rejectScope(scope, 'Drop untimed points')
+    const result = dropUntimed(dataset.points)
     return { dataset: withPoints(dataset, result.points), summary: result.summary }
   },
 }

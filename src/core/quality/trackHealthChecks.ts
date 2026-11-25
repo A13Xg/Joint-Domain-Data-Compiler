@@ -1,49 +1,31 @@
 import { haversineMeters, isValidLat, isValidLon, type TrackPoint } from '../model'
-import type { TrackHealthCheckDefinition, TrackHealthCheckResult, TrackHealthFlag } from './trackHealthTypes'
+import type { TrackHealthCheckDefinition, TrackHealthCheckResult, TrackHealthFlag, TrackHealthRemedy } from './trackHealthTypes'
 import type { TrackHealthConfig } from './trackHealthConfig'
-import { detectOutliers, estimateTurnPositionFloorMeters } from './outliers'
+import { detectOutliers, turnAwarePositionFloor } from './outliers'
 import { derivePointSpeeds } from './movementWindow'
+import { medianSampleIntervalMs } from './cadence'
 
 /** Cap on individually-listed drill-down chips, so one bad track can't render thousands of buttons. */
 const MAX_LISTED_FLAGS = 20
 
 /**
- * Turn-rate ceiling used only to widen the outlier check's position floor for
- * legitimate maneuvering, not as a hard limit like `speedEnvelopeCheck`'s.
- * Matches the 'aircraft' motion profile in operations/motionProfiles.ts;
- * duplicated rather than imported to keep this module below operations/ in
- * the dependency graph, same as the Mach 2 / 1000 ft numbers this file's
- * other checks already bake in independently.
+ * Position floor for the outlier check, widened for legitimate turning at the
+ * configured platform turn rate (θ). Same function the drop-outliers
+ * operation calls, so the scan and the repair agree on what an outlier is.
  */
-const TURN_RATE_CEILING_DPS = 30
-
-/**
- * Widens the outlier check's position floor to cover a sustained turn at
- * `TURN_RATE_CEILING_DPS`, at the track's own fastest observed speed and
- * sample cadence — see `estimateTurnPositionFloorMeters`. Without this, a
- * MAD-based scale reads a steady turn's large-but-constant residual as
- * near-zero local scatter, so every point in a real turn scores as an
- * outlier and the check fails a maneuvering flight for maneuvering.
- */
-function widenedPositionFloor(points: readonly TrackPoint[], settings: TrackHealthConfig['outlier']): number {
-  const sampleIntervalSeconds = medianSampleIntervalSeconds(points)
-  if (sampleIntervalSeconds === null) return settings.minPositionScaleMeters
-  const speeds = derivePointSpeeds(points).filter((value): value is number => value !== undefined && Number.isFinite(value) && value > 0)
-  if (speeds.length === 0) return settings.minPositionScaleMeters
-  const turnFloor = estimateTurnPositionFloorMeters(Math.max(...speeds), TURN_RATE_CEILING_DPS, settings.windowSize, sampleIntervalSeconds)
-  return Math.max(settings.minPositionScaleMeters, turnFloor)
+function widenedPositionFloor(points: readonly TrackPoint[], settings: TrackHealthConfig['outlier'], speedCeilingMps: number): number {
+  return turnAwarePositionFloor(points, settings.minPositionScaleMeters, settings.turnRateDps, settings.windowSize, speedCeilingMps)
 }
 
-function medianSampleIntervalSeconds(points: readonly TrackPoint[]): number | null {
-  const deltas: number[] = []
-  for (let index = 1; index < points.length; index++) {
-    const previous = points[index - 1]?.time
-    const current = points[index]?.time
-    if (previous === undefined || current === undefined) continue
-    const dt = (current - previous) / 1000
-    if (dt > 0) deltas.push(dt)
-  }
-  return deltas.length > 0 ? median(deltas)! : null
+function formatDuration(ms: number): string {
+  if (ms < 1000) return `${Math.round(ms)} ms`
+  if (ms < 120_000) return `${(ms / 1000).toFixed(ms < 10_000 ? 1 : 0)} s`
+  if (ms < 7_200_000) return `${(ms / 60_000).toFixed(1)} min`
+  return `${(ms / 3_600_000).toFixed(1)} h`
+}
+
+function formatSpeed(mps: number): string {
+  return `${mps.toFixed(mps < 10 ? 1 : 0)} m/s (≈ ${(mps * 1.943844).toFixed(0)} kt)`
 }
 
 interface IndexedPoint {
@@ -82,6 +64,20 @@ export const schemaParseCheck: TrackHealthCheckDefinition = {
     const validCount = points.length - invalid.length
     const validFraction = validCount / points.length
     const flags: TrackHealthFlag[] = invalid.slice(0, MAX_LISTED_FLAGS).map(({ index }) => ({ pointIndex: index, label: `Invalid coordinate at #${index}` }))
+    // Live counts, computed from the points as they are now. The import warnings below are
+    // frozen at import time and keep describing the original file after a repair has fixed it,
+    // which made a successful Drop look like it had done nothing.
+    const untimed = points.reduce((count, point) => count + (point.time === undefined ? 1 : 0), 0)
+    const remedies: TrackHealthRemedy[] = []
+    if (invalid.length > 0) remedies.push({ operationId: 'drop-invalid', label: `Drop ${invalid.length.toLocaleString()} invalid coordinate(s)`, reason: 'Latitude or longitude is out of range or missing; nothing downstream can use these points.' })
+    if (untimed > 0) remedies.push({ operationId: 'drop-untimed', label: `Drop ${untimed.toLocaleString()} untimed point(s)`, reason: 'Points with no timestamp block Fill gaps, outlier reconstruction and resampling. Drop invalid coordinates does not remove them.' })
+    const liveDetails = [
+      invalid.length === 0 ? '✓ Every point has valid coordinates (live count)' : `✗ ${invalid.length.toLocaleString()} point(s) have invalid coordinates (live count)`,
+      untimed === 0 ? '✓ Every point has a timestamp (live count)' : `✗ ${untimed.toLocaleString()} point(s) have no timestamp (live count)`,
+    ]
+    const importNotes = dataset.warnings.length > 0
+      ? ['Import notes — describe the original file and may already be resolved by later repairs:', ...dataset.warnings.map((warning) => `  • ${warning}`)]
+      : []
 
     if (validFraction < config.schemaParse.minValidCoordinateFraction) {
       return {
@@ -93,15 +89,13 @@ export const schemaParseCheck: TrackHealthCheckDefinition = {
         summary: `Only ${(validFraction * 100).toFixed(1)}% of points have valid coordinates`,
         flags,
         preferredTab: 'map',
-        details: dataset.warnings.length > 0 ? [...dataset.warnings] : undefined,
-        measurements: { validCount, invalidCount: invalid.length, validFraction },
+        details: [...liveDetails, ...importNotes],
+        measurements: { validCount, invalidCount: invalid.length, validFraction, untimedCount: untimed },
+        remedies,
       }
     }
 
-    const details = [`✓ ${validCount.toLocaleString()}/${points.length.toLocaleString()} points have valid coordinates`]
-    if (dataset.warnings.length > 0) {
-      details.push(`${dataset.warnings.length} parse warning(s):`, ...dataset.warnings.map((warning) => `  • ${warning}`))
-    }
+    const details = [`✓ ${validCount.toLocaleString()}/${points.length.toLocaleString()} points have valid coordinates`, ...liveDetails.slice(1), ...importNotes]
 
     return {
       id: 'schema-parse',
@@ -113,7 +107,8 @@ export const schemaParseCheck: TrackHealthCheckDefinition = {
       flags,
       preferredTab: 'map',
       details,
-      measurements: { validCount, invalidCount: invalid.length, validFraction },
+      measurements: { validCount, invalidCount: invalid.length, validFraction, untimedCount: untimed },
+      remedies,
     }
   },
 }
@@ -122,6 +117,8 @@ export const altitudeProfileCheck: TrackHealthCheckDefinition = {
   id: 'altitude-profile',
   label: 'Altitude Profile',
   weight: 30,
+  isEnabled: (config) => config.altitudeProfile.enabled,
+  disabledSummary: 'Not graded for this platform: it has no takeoff, climb and landing profile to check',
   isApplicable: (points, _dataset, config) => {
     if (points.length === 0) return false
     const withElevation = points.filter((point) => point.ele !== undefined).length
@@ -220,6 +217,8 @@ export const speedEnvelopeCheck: TrackHealthCheckDefinition = {
   id: 'speed-envelope',
   label: 'Speed Envelope',
   weight: 10,
+  isEnabled: (config) => config.speedEnvelope.enabled,
+  disabledSummary: 'Not graded for this platform: it has no speed envelope',
   isApplicable: (_points, _dataset, _config, shared) => shared.movementWindow !== null,
   run: (points, _dataset, config, shared) => {
     const window = shared.movementWindow
@@ -256,6 +255,7 @@ export const speedEnvelopeCheck: TrackHealthCheckDefinition = {
 
     const violationFraction = violations.length / sampled
     const pass = violationFraction <= maxViolationFraction
+    const envelope = `${formatSpeed(minSpeedMps)} – ${formatSpeed(maxSpeedMps)}`
     const flags = violations.slice(0, MAX_LISTED_FLAGS)
     if (violations.length > MAX_LISTED_FLAGS) {
       flags.push({ range: { start: violations[0]?.pointIndex ?? 0, end: violations[violations.length - 1]?.pointIndex ?? 0 }, label: `All ${violations.length} violations` })
@@ -268,8 +268,8 @@ export const speedEnvelopeCheck: TrackHealthCheckDefinition = {
       weight: speedEnvelopeCheck.weight,
       pointsAwarded: pass ? speedEnvelopeCheck.weight : 0,
       summary: pass
-        ? 'Speed stays within 10 kt – Mach 2 while under way'
-        : `${violations.length} of ${sampled} in-window samples (${(violationFraction * 100).toFixed(1)}%) fall outside 10 kt – Mach 2`,
+        ? `Speed stays within ${envelope} while under way`
+        : `${violations.length} of ${sampled} in-window samples (${(violationFraction * 100).toFixed(1)}%) fall outside ${envelope}`,
       details: startIndex > window.startIndex
         ? [`Ignores the first ${(leadInIgnoreFraction * 100).toFixed(0)}% of the file (#0–#${leadInEnd - 1}), where an aircraft is commonly parked`]
         : undefined,
@@ -290,24 +290,37 @@ export const timeOrderSpanCheck: TrackHealthCheckDefinition = {
     if (timed.length < 2) return notApplicable('time-order-span', 'Time Order & Span', timeOrderSpanCheck.weight, 'Fewer than two timestamped points', 'charts')
 
     const outOfOrder: TrackHealthFlag[] = []
+    let duplicates = 0
     for (let position = 1; position < timed.length; position++) {
       const current = timed[position]
       const previous = timed[position - 1]
       if (!current || !previous) continue
       if ((current.point.time as number) < (previous.point.time as number)) {
         outOfOrder.push({ pointIndex: current.index, label: `Out-of-order timestamp at #${current.index}` })
+      } else if (current.point.time === previous.point.time) {
+        duplicates++
       }
     }
+    const untimed = points.length - timed.length
 
     const details: string[] = []
     details.push(outOfOrder.length === 0 ? '✓ Timestamps are non-decreasing' : `✗ ${outOfOrder.length} out-of-order timestamp(s)`)
+    // Duplicates and untimed points do not fail this check, but Fill gaps, outlier
+    // reconstruction and fixed-rate resampling all refuse them — so a passing score
+    // must still say a repair will be blocked, and name the fix.
+    if (duplicates > 0) details.push(`⚠ ${duplicates.toLocaleString()} duplicate timestamp(s) — Fill gaps, outlier reconstruction and resampling need strictly increasing times`)
+    if (untimed > 0) details.push(`⚠ ${untimed.toLocaleString()} point(s) have no timestamp`)
+    const remedies: TrackHealthRemedy[] = []
+    if (untimed > 0) remedies.push({ operationId: 'drop-untimed', label: `Drop ${untimed.toLocaleString()} untimed point(s)`, reason: 'Untimed points cannot be placed in time; every time-based repair refuses them.' })
+    if (outOfOrder.length > 0) remedies.push({ operationId: 'sort-by-time', label: 'Sort by time', reason: 'Puts points in chronological order before any time-based repair.' })
+    if (outOfOrder.length > 0 || duplicates > 0) remedies.push({ operationId: 'dejitter-timestamps', label: 'De-jitter timestamps', presets: { duplicatePolicy: 'nudge' }, reason: 'Makes timestamps strictly increasing without discarding samples (nudge).' })
 
     const spanMs = (timed[timed.length - 1]?.point.time as number) - (timed[0]?.point.time as number)
     const { minSpanMs, maxSpanMs } = config.timeOrderSpan
     const spanOk = spanMs >= minSpanMs && spanMs <= maxSpanMs
-    if (spanMs < minSpanMs) details.push(`✗ Track spans ${(spanMs / 60_000).toFixed(1)} min, under the 10 min minimum`)
-    else if (spanMs > maxSpanMs) details.push(`✗ Track spans ${(spanMs / 3_600_000).toFixed(1)} h, over the 12 h maximum`)
-    else details.push(`✓ Track spans ${(spanMs / 60_000).toFixed(1)} min, within 10 min – 12 h`)
+    if (spanMs < minSpanMs) details.push(`✗ Track spans ${formatDuration(spanMs)}, under the ${formatDuration(minSpanMs)} minimum`)
+    else if (spanMs > maxSpanMs) details.push(`✗ Track spans ${formatDuration(spanMs)}, over the ${formatDuration(maxSpanMs)} maximum`)
+    else details.push(`✓ Track spans ${formatDuration(spanMs)}, within ${formatDuration(minSpanMs)} – ${formatDuration(maxSpanMs)}`)
 
     const pass = outOfOrder.length === 0 && spanOk
     return {
@@ -320,7 +333,8 @@ export const timeOrderSpanCheck: TrackHealthCheckDefinition = {
       details,
       flags: outOfOrder.slice(0, MAX_LISTED_FLAGS),
       preferredTab: 'charts',
-      measurements: { spanMs, outOfOrder: outOfOrder.length },
+      measurements: { spanMs, outOfOrder: outOfOrder.length, duplicates, untimed },
+      remedies,
     }
   },
 }
@@ -335,7 +349,7 @@ export const outlierCheck: TrackHealthCheckDefinition = {
     const result = detectOutliers(points, {
       windowSize: settings.windowSize,
       scoreThreshold: settings.scoreThreshold,
-      minPositionScaleMeters: widenedPositionFloor(points, settings),
+      minPositionScaleMeters: widenedPositionFloor(points, settings, config.speedEnvelope.enabled ? config.speedEnvelope.maxSpeedMps : Number.POSITIVE_INFINITY),
       minElevationScaleMeters: settings.minElevationScaleMeters,
       minSpeedScaleMps: settings.minSpeedScaleMps,
     })
@@ -368,7 +382,11 @@ export const outlierCheck: TrackHealthCheckDefinition = {
         : `${result.flaggedIndices.length} of ${evaluated} points (${(flaggedFraction * 100).toFixed(1)}%) break the local trend`,
       flags,
       preferredTab: 'map',
-      measurements: { evaluated, flagged: result.flaggedIndices.length, flaggedFraction },
+      details: result.passes > 1 ? [`Converged in ${result.passes} detection passes${result.capped ? ' (pass cap reached — some flags may be collateral)' : ''}`] : undefined,
+      measurements: { evaluated, flagged: result.flaggedIndices.length, flaggedFraction, passes: result.passes },
+      remedies: result.flaggedIndices.length > 0
+        ? [{ operationId: 'drop-outliers', label: 'Repair flagged points', presets: { windowSize: settings.windowSize, scoreThreshold: settings.scoreThreshold, reconstruct: true }, reason: 'Refits only the channels that tripped, from surviving neighbours, at the scan\'s own thresholds.' }]
+        : undefined,
     }
   },
 }
@@ -377,6 +395,8 @@ export const stagnantCheck: TrackHealthCheckDefinition = {
   id: 'stagnant',
   label: 'Stagnant',
   weight: 20,
+  isEnabled: (config) => config.stagnant.enabled,
+  disabledSummary: 'Not graded for this platform: holding position is normal for it',
   isApplicable: (_points, _dataset, _config, shared) => shared.movementWindow !== null,
   run: (points, _dataset, config, shared) => {
     const window = shared.movementWindow
@@ -420,10 +440,84 @@ export const stagnantCheck: TrackHealthCheckDefinition = {
       pointsAwarded: pass ? stagnantCheck.weight : 0,
       summary: pass
         ? 'No prolonged stationary segments while under way'
-        : `${flags.length} segment(s) stayed within ${(radiusMeters / 1609.34).toFixed(2)} mi for over ${(maxDurationMs / 60_000).toFixed(0)} min`,
+        : `${flags.length} segment(s) stayed within ${radiusMeters.toFixed(0)} m for over ${formatDuration(maxDurationMs)}`,
       flags: flags.slice(0, MAX_LISTED_FLAGS),
       preferredTab: 'map',
       measurements: { segments: flags.length },
+    }
+  },
+}
+
+/**
+ * Dropouts graded against the platform's allowed gap.
+ *
+ * A gap is an interval longer than both the platform allowance and
+ * `cadenceMultiple` × the track's own median interval — so a recorder that
+ * samples every 10 s is not "gapped" at every sample. The check fails when the
+ * share of the timed span lost inside gaps exceeds `maxLostFraction`, and its
+ * remedy pre-fills Fill gaps with *this same threshold*: the scan and the
+ * repair agree on what a gap is, which is what stops a fill → re-scan →
+ * different-gap loop. Off unless a platform config switches it on.
+ */
+export const gapsCheck: TrackHealthCheckDefinition = {
+  id: 'gaps',
+  label: 'Gaps / Continuity',
+  weight: 10,
+  omitWhenDisabled: true,
+  isEnabled: (config) => config.gaps.enabled,
+  disabledSummary: 'Not graded for this platform',
+  isApplicable: (points) => points.filter((point) => point.time !== undefined).length >= 3,
+  run: (points, _dataset, config) => {
+    const { maxGapMs, cadenceMultiple, maxLostFraction } = config.gaps
+    const cadence = medianSampleIntervalMs(points)
+    if (cadence === null) return notApplicable('gaps', 'Gaps / Continuity', gapsCheck.weight, 'No increasing timestamps to measure gaps between', 'charts')
+    const thresholdMs = Math.max(maxGapMs, cadence * cadenceMultiple)
+
+    const gaps: { start: number; end: number; ms: number }[] = []
+    let previousIndex: number | undefined
+    let first: number | undefined
+    let last: number | undefined
+    for (let index = 0; index < points.length; index++) {
+      const time = points[index]!.time
+      if (time === undefined) continue
+      first ??= time
+      last = time
+      if (previousIndex !== undefined) {
+        const dt = time - points[previousIndex]!.time!
+        if (dt > thresholdMs) gaps.push({ start: previousIndex, end: index, ms: dt })
+      }
+      previousIndex = index
+    }
+    const spanMs = first !== undefined && last !== undefined ? last - first : 0
+    const lostMs = gaps.reduce((sum, gap) => sum + gap.ms, 0)
+    const lostFraction = spanMs > 0 ? lostMs / spanMs : 0
+    const pass = lostFraction <= maxLostFraction
+    const longest = [...gaps].sort((a, b) => b.ms - a.ms)
+    const flags: TrackHealthFlag[] = longest.slice(0, MAX_LISTED_FLAGS).map((gap) => ({ range: { start: gap.start, end: gap.end }, label: `${formatDuration(gap.ms)} gap after #${gap.start}` }))
+
+    return {
+      id: 'gaps',
+      label: 'Gaps / Continuity',
+      status: pass ? 'pass' : 'fail',
+      weight: gapsCheck.weight,
+      pointsAwarded: pass ? gapsCheck.weight : 0,
+      summary: gaps.length === 0
+        ? `No dropouts longer than ${formatDuration(thresholdMs)}`
+        : `${gaps.length} dropout(s) over ${formatDuration(thresholdMs)}, ${(lostFraction * 100).toFixed(1)}% of the span (limit ${(maxLostFraction * 100).toFixed(0)}%)`,
+      details: [
+        `Median sample interval (Δt) ${formatDuration(cadence)}; a gap is longer than ${formatDuration(thresholdMs)} — the larger of this platform's allowance (${formatDuration(maxGapMs)}) and ${cadenceMultiple}× Δt`,
+      ],
+      flags,
+      preferredTab: 'charts',
+      measurements: { gaps: gaps.length, lostMs, lostFraction, thresholdMs, cadenceMs: cadence },
+      remedies: gaps.length > 0
+        ? [{
+            operationId: 'fill-gaps',
+            label: `Fill ${gaps.length} gap(s)`,
+            presets: { gapThresholdMs: thresholdMs, sampleIntervalMs: cadence },
+            reason: 'Bridges these exact gaps at the native cadence; filled points are flagged interpolated and never re-flagged as outliers.',
+          }]
+        : undefined,
     }
   },
 }
@@ -492,5 +586,6 @@ export const TRACK_HEALTH_CHECKS: TrackHealthCheckDefinition[] = [
   timeOrderSpanCheck,
   outlierCheck,
   stagnantCheck,
+  gapsCheck,
   gpsFixQualityCheck,
 ]

@@ -49,6 +49,11 @@ import { RepairPreviewDialog, type RepairPreviewRequest } from './ui/RepairPrevi
 import { openUserGuide } from './ui/userGuide'
 import { AboutDialog } from './ui/AboutDialog'
 import { DEFAULT_TRACK_HEALTH_CONFIG } from './core/quality/trackHealthConfig'
+import { detectPlatform, isPlatformId, PLATFORMS, trackHealthConfigFor, type PlatformId } from './core/platform/platforms'
+import { operationPrerequisites, type OperationFix } from './core/operations/prerequisites'
+import type { TrackHealthCheckId } from './core/quality/trackHealthTypes'
+import type { TransformFocusRequest } from './ui/transformFocus'
+import { ImportSummaryCard } from './ui/ImportSummaryCard'
 
 // Every tab but the first (Import, above) is loaded on demand instead of
 // bundled into the entry chunk. Import is what a cold launch actually shows,
@@ -117,6 +122,15 @@ function defaultMapping(analysis: CsvAnalysisResult): CsvMapping {
   }
 }
 
+/**
+ * Platform and health overrides are labels, not data, and are not undo steps:
+ * a history snapshot swapped back in (undo, redo, replay, restore original)
+ * keeps the labels the track carries now rather than the ones it had then.
+ */
+function withCurrentLabels(next: Dataset, current: Dataset): Dataset {
+  return { ...next, platform: current.platform, platformSource: current.platformSource, healthOverrides: current.healthOverrides }
+}
+
 export default function App() {
   const [datasets, setDatasets] = useState<Dataset[]>([])
   const [activeId, setActiveId] = useState<string | null>(null)
@@ -168,6 +182,10 @@ export default function App() {
   // A drill-down from the health panel: the target view consumes this and clears it, so
   // re-entering that tab later never replays an old jump.
   const [pendingJump, setPendingJump] = useState<'map' | 'charts' | null>(null)
+  // Newly imported datasets waiting for their summary card (platform confirmation), oldest first.
+  const [importSummaryQueue, setImportSummaryQueue] = useState<string[]>([])
+  // Where a remedy / "Fix first →" button wants the Transform tab to open.
+  const [transformFocus, setTransformFocus] = useState<TransformFocusRequest | null>(null)
   const cancelCsvRef = useRef(false)
   const csvWorkerRef = useRef<Worker | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -180,6 +198,21 @@ export default function App() {
       setWorkspace((current) => ({ ...current, lastWorkspaceTab: next }))
       setProjectDirty(true)
     }
+  }, [])
+
+  /**
+   * Platform and health-override changes relabel a track without touching its
+   * data, so they are not undo steps: they update the dataset in place (and
+   * mark the project dirty) and the scan re-runs against the new labels.
+   */
+  const updateDatasetLabels = useCallback((datasetId: string, patch: Pick<Dataset, 'platform' | 'platformSource' | 'healthOverrides'>) => {
+    setDatasets((current) => current.map((dataset) => dataset.id === datasetId ? { ...dataset, ...patch } : dataset))
+    setProjectDirty(true)
+  }, [])
+
+  const openTransformFix = useCallback((fix: Pick<OperationFix, 'operationId' | 'presets' | 'reason'>) => {
+    setTransformFocus({ operationId: fix.operationId, presets: fix.presets, reason: fix.reason, nonce: Date.now() })
+    setTab('transform')
   }, [])
 
   const handleHealthDrillDown = useCallback((target: { preferredTab: 'map' | 'charts' }) => {
@@ -310,11 +343,20 @@ export default function App() {
     setToasts((current) => [...current, toast].slice(-3))
   }, [])
 
-  const addDataset = useCallback((dataset: Dataset) => {
-    if (datasets.some((current) => current.id === dataset.id)) {
-      flashToast(`Could not load ${dataset.name}: duplicate dataset identity.`)
+  /**
+   * `announce` marks a user file import: it gets the summary card asking what
+   * the platform is. Derived datasets (Fusion, Notional smoothing) still get an
+   * auto-detected platform, just without the card.
+   */
+  const addDataset = useCallback((incoming: Dataset, options: { announce?: boolean } = {}) => {
+    if (datasets.some((current) => current.id === incoming.id)) {
+      flashToast(`Could not load ${incoming.name}: duplicate dataset identity.`)
       return
     }
+    const dataset: Dataset = isPlatformId(incoming.platform)
+      ? incoming
+      : { ...incoming, platform: detectPlatform(incoming.points).platform, platformSource: 'auto' }
+    if (options.announce) setImportSummaryQueue((current) => [...current, dataset.id])
     setDatasets((current) => insertDataset(current, dataset))
     setActiveId(dataset.id)
     setHistories((current) => ({ ...current, [dataset.id]: { past: [], future: [] } }))
@@ -426,7 +468,7 @@ export default function App() {
         checksum,
         warnings: dataset.warnings.length,
       })
-      setPendingCsv(null); addDataset(dataset)
+      setPendingCsv(null); addDataset(dataset, { announce: true })
     } catch (error) {
       if (error instanceof CsvImportCancelledError) {
         logger.info('import', `CSV build cancelled for ${pendingCsv.file.name}`)
@@ -451,7 +493,7 @@ export default function App() {
   }, [buildCsvDataset, reportUnhandled])
 
 
-  const importKmlText = useCallback(async (name: string, text: string, sourceBytes?: number) => {
+  const importKmlText = useCallback(async (name: string, text: string, sourceBytes?: number, announce = true) => {
     try {
       const result = parseKml(text)
       const mismatch = describeSignatureMismatch('kml', sniffTextSignature(text))
@@ -459,14 +501,15 @@ export default function App() {
       assertPointBudget('kml', result.points.length)
       for (const warning of result.warnings) logger.warn('parser', `${name}: ${warning}`)
       const checksum = await sha256Hex(new TextEncoder().encode(text))
-      addDataset(makeDataset(name, 'kml', result, sourceBytes, checksum))
+      addDataset(makeDataset(name, 'kml', result, sourceBytes, checksum), { announce })
     } catch (error) {
       logger.error('parser', `Failed to parse ${name}: ${errorMessage(error)}`)
       flashToast(`Failed to parse ${name}: ${errorMessage(error)}`)
     }
   }, [addDataset, flashToast])
   const onImportOverlayAsTrack = useCallback((name: string, text: string, sourceBytes?: number) => {
-    importKmlText(name, text, sourceBytes).catch(reportUnhandled(`Import of ${name} failed`))
+    // An overlay promoted to a track is not a file import: no summary card.
+    importKmlText(name, text, sourceBytes, false).catch(reportUnhandled(`Import of ${name} failed`))
   }, [importKmlText, reportUnhandled])
 
   const onMapOverlayStateChange = useCallback((next: MapOverlayState) => {
@@ -593,7 +636,7 @@ export default function App() {
           flashToast(`${file.name} contains no instrumented roster slots.`)
           return
         }
-        for (const dataset of imported.datasets) addDataset(dataset)
+        for (const dataset of imported.datasets) addDataset(dataset, { announce: true })
         setTab('p5')
       } catch (error) {
         logger.error('import', `Failed to read ${file.name}: ${errorMessage(error)}`)
@@ -620,7 +663,7 @@ export default function App() {
 
     if (format.needsMapping) { analyzeCsv(file); return }
     setBusy(`Parsing ${file.name}`); setProgress(null)
-    try { addDataset(await parseFileToDataset(file, format)) }
+    try { addDataset(await parseFileToDataset(file, format), { announce: true }) }
     catch (error) { logger.error('import', `Failed to parse ${file.name}: ${errorMessage(error)}`); flashToast(`Failed to parse ${file.name}: ${errorMessage(error)}`) }
     finally { setBusy(null) }
   }, [analyzeCsv, addDataset, flashToast, importKmlText])
@@ -701,7 +744,7 @@ export default function App() {
     if (!active) return
     const selectedPointIndex = getSelectedPointIndex(active.points)
     const selectedRange = getSelectedRange(active.points)
-    setDatasets((current) => current.map((dataset) => dataset.id === active.id ? replayed : dataset))
+    setDatasets((current) => current.map((dataset) => dataset.id === active.id ? withCurrentLabels(replayed, dataset) : dataset))
     setHistories((current) => {
       const existing = current[active.id] ?? { past: [], future: [] }
       return { ...current, [active.id]: { past: appendHistorySnapshot(existing.past, active), future: [] } }
@@ -730,7 +773,7 @@ export default function App() {
     if (!active || !history || history.past.length === 0) return
     const original = history.past[0]
     if (!original) return
-    setDatasets((current) => current.map((dataset) => dataset.id === active.id ? original : dataset))
+    setDatasets((current) => current.map((dataset) => dataset.id === active.id ? withCurrentLabels(original, dataset) : dataset))
     setHistories((current) => {
       const existing = current[active.id] ?? { past: [], future: [] }
       return { ...current, [active.id]: { past: appendHistorySnapshot(existing.past, active), future: [] } }
@@ -757,11 +800,20 @@ export default function App() {
    */
   const dropHealthOutliers = useCallback(() => {
     if (!active) return
-    const settings = DEFAULT_TRACK_HEALTH_CONFIG.outlier
-    // Reconstruction fits a time-parameterised spline, so it needs every
-    // point timed; a track with any untimed point falls back to plain
-    // removal rather than throwing on an otherwise-ordinary remediation click.
-    const reconstruct = active.points.every((point) => point.time !== undefined)
+    const platform: PlatformId | null = isPlatformId(active.platform) ? active.platform : null
+    const settings = (platform ? trackHealthConfigFor(platform) : DEFAULT_TRACK_HEALTH_CONFIG).outlier
+    // Reconstruction needs every point timed and strictly increasing. This used
+    // to fall back silently to plain removal, which opened the very gaps and
+    // shifted windows that the next scan flagged again — so a blocked repair now
+    // says what is in the way and opens that fix instead.
+    const blockers = operationPrerequisites('drop-outliers', active.points, { reconstruct: true })
+    if (blockers.length > 0) {
+      const first = blockers[0]!
+      flashToast(`Repair needs ${first.label.toLowerCase()} first`, 'warn', first.reason)
+      openTransformFix(first)
+      return
+    }
+    const reconstruct = true
     try {
       const execution = executeOperation(active, 'drop-outliers', {
         channels: ['position', 'elevation', 'speed'],
@@ -770,7 +822,7 @@ export default function App() {
         minPositionScaleMeters: settings.minPositionScaleMeters,
         minElevationScaleMeters: settings.minElevationScaleMeters,
         minSpeedScaleMps: settings.minSpeedScaleMps,
-        profile: 'aircraft',
+        profile: platform ? PLATFORMS[platform].motionProfile : 'aircraft',
         reconstruct,
         contextPoints: 4,
       })
@@ -792,8 +844,9 @@ export default function App() {
       })
     } catch (error) {
       logger.error('transform', `Repair flagged points failed: ${errorMessage(error)}`)
+      flashToast(`Repair flagged points failed: ${errorMessage(error)}`, 'error')
     }
-  }, [active, flashToast])
+  }, [active, flashToast, openTransformFix])
 
   /**
    * The Point Inspector's commit. Runs the registered edit-point operation so
@@ -842,13 +895,13 @@ export default function App() {
     setPendingHealthRepair(null)
     if (!pending) return
     logger.info('transform', `Reverted: ${pending.summary}`)
-    flashToast('Reverted Drop flagged points — the track is unchanged', 'info')
+    flashToast('Reverted Repair flagged points — the track is unchanged', 'info')
   }, [pendingHealthRepair, flashToast])
 
   const undo = useCallback(() => {
     if (!active || !history || history.past.length === 0) return
     const previousDataset = history.past[history.past.length - 1]!
-    setDatasets((current) => current.map((dataset) => dataset.id === active.id ? previousDataset : dataset))
+    setDatasets((current) => current.map((dataset) => dataset.id === active.id ? withCurrentLabels(previousDataset, dataset) : dataset))
     setHistories((current) => { const existing = current[active.id]!; return { ...current, [active.id]: { past: existing.past.slice(0, -1), future: [active, ...existing.future] } } })
     setProjectDirty(true)
     logger.info('transform', 'Undo')
@@ -857,7 +910,7 @@ export default function App() {
   const redo = useCallback(() => {
     if (!active || !history || history.future.length === 0) return
     const nextDataset = history.future[0]!
-    setDatasets((current) => current.map((dataset) => dataset.id === active.id ? nextDataset : dataset))
+    setDatasets((current) => current.map((dataset) => dataset.id === active.id ? withCurrentLabels(nextDataset, dataset) : dataset))
     setHistories((current) => { const existing = current[active.id]!; return { ...current, [active.id]: { past: appendHistorySnapshot(existing.past, active), future: existing.future.slice(1) } } })
     setProjectDirty(true)
     logger.info('transform', 'Redo')
@@ -1020,14 +1073,14 @@ export default function App() {
             <Suspense fallback={<div className="tab-content-loading"><Spinner label="Loading…" /></div>}>
               {tab === 'import' && <ImportView dragActive={dragActive} openPicker={() => fileInputRef.current?.click()} />}
               {tab === 'mapping' && pendingCsv && <MappingPanel analysis={pendingCsv.analysis} mapping={pendingCsv.mapping} onChange={(mapping) => setPendingCsv((current) => current ? { ...current, mapping } : current)} additionalHeaders={pendingCsv.additionalHeaders} onToggleAdditionalHeaders={(additionalHeaders) => setPendingCsv((current) => current ? { ...current, additionalHeaders } : current)} dataStartRow={pendingCsv.dataStartRow} onDataStartRowChange={(dataStartRow) => setPendingCsv((current) => current ? { ...current, dataStartRow } : current)} onBuild={onBuildCsv} building={building} />}
-              {tab === 'overview' && active && <div className="overview-panels"><TrackHealthPanel dataset={active} onDrillDown={handleHealthDrillDown} onDropOutliers={dropHealthOutliers} /><TrackMetricsPanel dataset={active} /><StatsPanel dataset={active} bookmarks={bookmarks} onBookmarksChange={(next) => { setBookmarks(next); setProjectDirty(true) }} /></div>}
+              {tab === 'overview' && active && <div className="overview-panels"><TrackHealthPanel dataset={active} onDrillDown={handleHealthDrillDown} onDropOutliers={dropHealthOutliers} onPlatformChange={(platform) => updateDatasetLabels(active.id, { platform, platformSource: 'user' })} onOverridesChange={(ids: TrackHealthCheckId[]) => updateDatasetLabels(active.id, { healthOverrides: ids })} onFix={openTransformFix} /><TrackMetricsPanel dataset={active} /><StatsPanel dataset={active} bookmarks={bookmarks} onBookmarksChange={(next) => { setBookmarks(next); setProjectDirty(true) }} /></div>}
               {tab === 'map' && <MapView points={active?.points ?? []} channels={active?.channels ?? []} workspace={workspace.map} onWorkspaceChange={(map) => { setWorkspace((current) => ({ ...current, map })); setProjectDirty(true) }} otherTracks={otherTracks} overlayState={workspace.mapOverlays} onOverlayStateChange={onMapOverlayStateChange} onImportOverlayAsTrack={onImportOverlayAsTrack} browserOverlayFiles={browserOverlayFiles} onBrowserOverlayFile={onBrowserOverlayFile} jumpRequested={pendingJump === 'map'} onJumpHandled={clearPendingJump} />}
               {tab === 'charts' && active && <div className="charts-workspace"><TimeSeriesChart points={active.points} channels={active.channels} jumpRequested={pendingJump === 'charts'} onJumpHandled={clearPendingJump} onDeletePoints={deletePoints} /><PointInspectorPanel dataset={active} onEditPoint={editPoint} /></div>}
               {tab === 'table' && active && <DataTable points={active.points} channels={active.channels} onDeletePoints={deletePoints} />}
               {tab === 'points' && active && <PointVisualizerPanel dataset={active} />}
               {tab === 'compare' && <ComparisonPanel datasets={datasets} activeId={activeId} workspace={workspace.comparison} onWorkspaceChange={(comparison) => { setWorkspace((current) => ({ ...current, comparison })); setProjectDirty(true) }} onSelectReferenceSample={(datasetId, pointIndex) => { const reference = datasets.find((dataset) => dataset.id === datasetId); if (!reference) return; restorePointSelection(reference.points, pointIndex, null); setActiveId(datasetId) }} />}
               {tab === 'scene3d' && active && <Trajectory3dPanel dataset={active} datasets={datasets} display={syncedDisplay} workspace={workspace.scene3d} onWorkspaceChange={(scene3d) => { setWorkspace((current) => ({ ...current, scene3d })); setProjectDirty(true) }} />}
-              {tab === 'transform' && active && <div className="transform-workspace"><TransformPanel dataset={active} onApply={applyTransform} onUndo={undo} onRedo={redo} canUndo={!!history && history.past.length > 0} canRedo={!!history && history.future.length > 0} operationHistory={operationRecords[active.id] ?? []} replaySource={history?.past[0]} namedRecipes={namedRecipes[active.id] ?? []} onSaveRecipe={(recipe) => { setNamedRecipes((current) => ({ ...current, [active.id]: [...(current[active.id] ?? []), recipe] })); setProjectDirty(true) }} onDeleteRecipe={(recipeId) => { setNamedRecipes((current) => ({ ...current, [active.id]: (current[active.id] ?? []).filter((recipe) => recipe.id !== recipeId) })); setProjectDirty(true) }} onReplay={applyReplay} onRestoreOriginal={restoreOriginal} onNotify={flashToast} previewRepairs={previewRepairs} onPreviewRepairsChange={setPreviewRepairs} /><NotionalSmoothingPanel dataset={active} onCreateDataset={addDataset} /></div>}
+              {tab === 'transform' && active && <div className="transform-workspace"><TransformPanel dataset={active} onApply={applyTransform} onUndo={undo} onRedo={redo} canUndo={!!history && history.past.length > 0} canRedo={!!history && history.future.length > 0} operationHistory={operationRecords[active.id] ?? []} replaySource={history?.past[0]} namedRecipes={namedRecipes[active.id] ?? []} onSaveRecipe={(recipe) => { setNamedRecipes((current) => ({ ...current, [active.id]: [...(current[active.id] ?? []), recipe] })); setProjectDirty(true) }} onDeleteRecipe={(recipeId) => { setNamedRecipes((current) => ({ ...current, [active.id]: (current[active.id] ?? []).filter((recipe) => recipe.id !== recipeId) })); setProjectDirty(true) }} onReplay={applyReplay} onRestoreOriginal={restoreOriginal} onNotify={flashToast} previewRepairs={previewRepairs} onPreviewRepairsChange={setPreviewRepairs} focusRequest={transformFocus} onFocusHandled={() => setTransformFocus(null)} /><NotionalSmoothingPanel dataset={active} onCreateDataset={addDataset} /></div>}
               {tab === 'project' && <ProjectPanel pendingSave={pendingProjectSave} onPendingSaveHandled={clearPendingProjectSave} datasets={datasets} histories={histories} activeId={activeId} activeTab={workspace.lastWorkspaceTab} workspace={workspace} datasetDisplay={syncedDisplay} bookmarks={bookmarks} operationRecords={operationRecords} namedRecipes={namedRecipes} fusionArtifacts={fusionArtifacts} projectName={projectName} projectNotes={projectNotes} projectDirty={projectDirty} onWorkspaceChange={(next) => { setWorkspace(next); setProjectDirty(true) }} onProjectNameChange={(name) => { setProjectName(name); setProjectDirty(true) }} onProjectNotesChange={(notes) => { setProjectNotes(notes); setProjectDirty(true) }} onProjectSaved={() => setProjectDirty(false)} onRestoreProject={restoreProject} />}
 
               {tab === 'export' && active && <ExportPanel dataset={active} />}
@@ -1040,6 +1093,13 @@ export default function App() {
         </main>
       </div>
       <section className={`log-dock${logCollapsed ? ' is-collapsed' : ''}`}><LogConsole collapsed={logCollapsed} onToggleCollapsed={() => setLogCollapsed((current) => !current)} /></section>
+      {(() => {
+        const queued = importSummaryQueue.map((id) => datasets.find((dataset) => dataset.id === id)).filter((dataset): dataset is Dataset => dataset !== undefined)
+        const head = queued[0]
+        if (!head) return null
+        const advance = () => setImportSummaryQueue((current) => current.filter((id) => id !== head.id))
+        return <ImportSummaryCard key={head.id} dataset={head} queued={queued.length - 1} onConfirm={(platform) => { updateDatasetLabels(head.id, { platform, platformSource: 'user' }); advance() }} onDismiss={advance} />
+      })()}
       {pendingHealthRepair && <RepairPreviewDialog request={pendingHealthRepair.request} onAccept={acceptHealthRepair} onRevert={revertHealthRepair} />}
       <ToastStack toasts={toasts} onDismiss={dismissToast} compactDock={logCollapsed} />
     </div>

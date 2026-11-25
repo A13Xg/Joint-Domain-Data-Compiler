@@ -1,6 +1,7 @@
 // Data manipulation primitives — the "correct & massage" half of the app.
 // Every transform is pure so the UI can preview, stack, and undo operations deterministically.
 import { clonePoint, collectChannels, haversineMeters, inferChannelDefinitions, isValidLat, isValidLon, type Dataset, type TrackPoint } from './model'
+import { isAngularChannel, shortestAngleDelta, unwrapLongitudes, wrapDegrees, wrapLongitude } from './operations/angular'
 
 export interface TransformResult {
   points: TrackPoint[]
@@ -38,9 +39,23 @@ export function swapLatLon(points: TrackPoint[]): TransformResult {
   return { points: clone(points).map((p) => ({ ...p, lat: p.lon, lon: p.lat })), summary: 'Swapped latitude and longitude' }
 }
 
+/** Removes points whose coordinates are missing or out of range. Untimed points are *not* touched — see `dropUntimed`. */
 export function dropInvalid(points: TrackPoint[]): TransformResult {
   const out = points.filter((p) => isValidLat(p.lat) && isValidLon(p.lon))
-  return { points: clone(out), summary: `Removed ${points.length - out.length} invalid points` }
+  return { points: clone(out), summary: `Removed ${points.length - out.length} point(s) with invalid coordinates` }
+}
+
+/**
+ * Removes points that carry no timestamp.
+ *
+ * Its own operation because "invalid" meant coordinates only: a CSV row whose
+ * time would not parse imports as an untimed point, survives Drop invalid, and
+ * then blocks Fill gaps, outlier reconstruction and resampling — while the
+ * import warning describing it kept reappearing on every re-scan.
+ */
+export function dropUntimed(points: TrackPoint[]): TransformResult {
+  const out = points.filter((p) => p.time !== undefined && Number.isFinite(p.time))
+  return { points: clone(out), summary: `Removed ${points.length - out.length} untimed point(s)` }
 }
 
 export function dedupe(points: TrackPoint[], toleranceMeters = 0): TransformResult {
@@ -83,7 +98,10 @@ function ordinal(value: number): string {
 export function simplify(points: TrackPoint[], epsilonMeters: number): TransformResult {
   if (points.length < 3) return { points: clone(points), summary: 'Too few points to simplify' }
   const referenceLat = points.reduce((sum, p) => sum + p.lat, 0) / points.length
-  const projected = points.map((p) => projectMeters(p, referenceLat))
+  // Unwrapped so a dateline crossing is a short step, not a 360° (≈ 40,000 km) jump
+  // that would make Douglas–Peucker keep or discard the wrong points.
+  const lons = unwrapLongitudes(points.map((p) => p.lon))
+  const projected = points.map((p, i) => projectMeters(p.lat, lons[i]!, referenceLat))
   const keep = new Uint8Array(points.length)
   keep[0] = 1
   keep[points.length - 1] = 1
@@ -114,11 +132,11 @@ export function simplify(points: TrackPoint[], epsilonMeters: number): Transform
 
 interface XY { x: number; y: number }
 
-function projectMeters(p: TrackPoint, referenceLat: number): XY {
+function projectMeters(lat: number, lon: number, referenceLat: number): XY {
   const rad = Math.PI / 180
   return {
-    x: p.lon * rad * 6371008.8 * Math.cos(referenceLat * rad),
-    y: p.lat * rad * 6371008.8,
+    x: lon * rad * 6371008.8 * Math.cos(referenceLat * rad),
+    y: lat * rad * 6371008.8,
   }
 }
 
@@ -166,18 +184,36 @@ export function smooth(points: TrackPoint[], window: number, targets: { coords: 
       count++
     }
     const target = out[i]!
+    let changed = false
     if (targets.coords && count > 0) {
       const lon = Math.atan2(y / count, x / count)
       const hyp = Math.hypot(x / count, y / count)
       const lat = Math.atan2(z / count, hyp)
-      target.lat = lat * 180 / Math.PI
-      target.lon = lon * 180 / Math.PI
+      const nextLat = lat * 180 / Math.PI
+      const nextLon = lon * 180 / Math.PI
+      changed ||= nextLat !== target.lat || nextLon !== target.lon
+      target.lat = nextLat
+      target.lon = nextLon
     }
-    if (targets.elevation && eleCount > 0 && target.ele !== undefined) target.ele = eleSum / eleCount
+    if (targets.elevation && eleCount > 0 && target.ele !== undefined) {
+      const nextEle = eleSum / eleCount
+      changed ||= nextEle !== target.ele
+      target.ele = nextEle
+    }
+    if (changed) addFlag(target, 'smoothed')
   }
 
   const what = [targets.coords && 'position', targets.elevation && 'elevation'].filter(Boolean).join(' + ')
-  return { points: out, summary: `Smoothed ${what} (window ${w})` }
+  return { points: out, summary: `Smoothed ${what} (window ${effectiveWindowLabel(w)})` }
+}
+
+/**
+ * A centred window of `w` reaches ⌊w/2⌋ samples each side, so an even `w`
+ * actually spans w + 1 samples; say so rather than report the number typed.
+ */
+function effectiveWindowLabel(w: number): string {
+  const span = Math.floor(w / 2) * 2 + 1
+  return span === w ? String(w) : `${w} → ${span} samples, centred`
 }
 
 export function shiftTime(points: TrackPoint[], seconds: number): TransformResult {
@@ -220,11 +256,11 @@ export function medianFilterElevation(points: TrackPoint[], window: number): Tra
     if (local.length === 0) continue
     const median = quantile(local, 0.5)
     const target = out[i]!
-    if (target.ele !== median) changed++
+    if (target.ele !== median) { changed++; addFlag(target, 'median_filtered') }
     target.ele = median
   }
 
-  return { points: out, summary: `Applied median filter to elevation (window ${w}, ${changed} point(s) changed)` }
+  return { points: out, summary: `Applied median filter to elevation (window ${effectiveWindowLabel(w)}, ${changed} point(s) changed)` }
 }
 
 /** Causal EMA over elevation; missing values remain unchanged. */
@@ -386,21 +422,29 @@ export function dejitterTimestamps(points: TrackPoint[], options: DejitterTimest
   return { points: out, summary: `De-jittered timestamps (policy=${duplicatePolicy}, ${detail}, ε=${epsilonMs}ms)` }
 }
 
-/** Merge `next` into `previous` by averaging numeric fields; `previous`'s timestamp is kept. */
+/**
+ * Merge `next` into `previous` by averaging numeric fields; `previous`'s timestamp is kept.
+ *
+ * Longitude and angular channels (heading/bearing/course) are averaged along
+ * the short arc: a plain mean of 179.9° and −179.9° is 0° — the far side of
+ * the planet — and of headings 359° and 1° is 180°.
+ */
 function mergeAveraged(previous: TrackPoint, next: TrackPoint): TrackPoint {
   const extKeys = new Set([...Object.keys(previous.ext ?? {}), ...Object.keys(next.ext ?? {})])
   const ext: Record<string, number | string | boolean> = {}
   for (const key of extKeys) {
     const a = previous.ext?.[key]
     const b = next.ext?.[key]
-    if (typeof a === 'number' && typeof b === 'number') ext[key] = (a + b) / 2
+    if (typeof a === 'number' && typeof b === 'number') ext[key] = isAngularChannel(key, undefined) ? wrapDegrees(a + shortestAngleDelta(a, b) / 2) : (a + b) / 2
     else if (a !== undefined) ext[key] = a
     else if (b !== undefined) ext[key] = b
   }
+  const flags = new Set([...(previous.provenance?.qualityFlags ?? []), ...(next.provenance?.qualityFlags ?? [])])
   return {
     ...previous,
+    provenance: { ...previous.provenance, qualityFlags: [...flags] },
     lat: (previous.lat + next.lat) / 2,
-    lon: (previous.lon + next.lon) / 2,
+    lon: wrapLongitude(previous.lon + shortestAngleDelta(previous.lon, next.lon) / 2),
     ele: previous.ele !== undefined && next.ele !== undefined ? (previous.ele + next.ele) / 2 : previous.ele ?? next.ele,
     name: previous.name ?? next.name,
     desc: previous.desc ?? next.desc,

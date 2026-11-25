@@ -14,12 +14,19 @@
 // nearly-constant position residual across the whole turn, which a MAD-based
 // scale cannot distinguish from noise (its local scatter reads as near zero
 // either way) — every point in a real turn would otherwise score as an
-// outlier. `estimateTurnPositionFloorMeters` widens the floor to cover that,
-// using the track's own fastest observed speed and sample cadence.
+// outlier. `turnAwarePositionFloor` widens the floor to cover that — the same
+// function the Track Health scan calls, so scan and repair agree.
+//
+// v3: a repair refits only the channels that tripped (an elevation spike gets
+// a new elevation, not a new position) and is gated only on the dimensions it
+// changed. v2 refit lat/lon/ele for every flagged point, so on high-rate data
+// an elevation spike's untouched horizontal noise failed the acceleration gate
+// and the point was "left unchanged" on every Apply, forever.
 
+import { ensureBuiltinDerivationsRegistered } from '../analytics/bootstrap'
+import { listDerivations } from '../analytics/registry'
 import { clonePoint, type Dataset, type TrackPoint } from '../model'
-import { derivePointSpeeds } from '../quality/movementWindow'
-import { ALL_OUTLIER_CHANNELS, detectOutliers, estimateTurnPositionFloorMeters, type OutlierChannel, type OutlierConfig } from '../quality/outliers'
+import { ALL_OUTLIER_CHANNELS, detectOutliers, turnAwarePositionFloor, type OutlierChannel, type OutlierConfig } from '../quality/outliers'
 import type { OperationDefinition, OperationExecutionResult } from '../recipes/model'
 import { withPoints } from '../transforms'
 import { MOTION_PROFILES, MOTION_PROFILE_IDS, type MotionProfile, type MotionProfileId } from './motionProfiles'
@@ -44,19 +51,26 @@ export interface DropOutliersParams extends OutlierConfig {
 
 export const dropOutliersOperation: OperationDefinition<DropOutliersParams> = {
   id: 'drop-outliers',
-  version: 2,
+  version: 3,
   label: 'Drop outliers',
   description: 'Find points that break their local trend in position, elevation, or ground speed, scored by a robust (MAD-based) z-score against their neighbours. By default the flagged points are reconstructed in place from their surviving neighbours — same engine as Fill gaps, gated on the selected profile — so point count and cadence are unchanged; turn reconstruction off to just remove them.',
   validateParams: validateDropOutliersParams,
   execute: ({ dataset, params, scope }) => {
     if (scope?.timeRange) throw new Error('Drop outliers does not support time-range scope')
+    if (scope?.indexSet) throw new Error('Drop outliers does not support set-based scope')
     const points = dataset.points
     const profile = MOTION_PROFILES[params.profile]
     // The channel selection is pushed into the detector rather than applied to
     // its output: `channelByIndex` names only the highest-scoring channel, so
     // filtering on it afterwards would spare a point that broke a selected
     // channel's threshold merely because an unselected one scored higher.
-    const detection = detectOutliers(points, widenFloorsForTurning(points, profile, params))
+    const detection = detectOutliers(points, {
+      ...params,
+      minPositionScaleMeters: turnAwarePositionFloor(points, params.minPositionScaleMeters, profile.maxTurnRateDps, params.windowSize, profile.maxGroundSpeedMps),
+    })
+    const convergence = detection.capped
+      ? ` (detection hit its ${detection.passes}-pass cap; some flags may be collateral)`
+      : detection.passes > 1 ? ` (converged in ${detection.passes} passes)` : ''
 
     // Detection always runs over the whole track: a point's score is defined
     // by its neighbours, and a window truncated at a selection boundary would
@@ -77,7 +91,10 @@ export const dropOutliersOperation: OperationDefinition<DropOutliersParams> = {
 
     const where = range ? ` within range ${lower}–${upper}` : ''
     if (doomed.size === 0) {
-      return { dataset, summary: `No outliers exceeded ${params.scoreThreshold}σ${where}` }
+      const evaluated = detection.scoreByIndex.size
+      return { dataset, summary: evaluated === 0
+        ? `Track too short to score outliers (needs ${params.windowSize * 2 + 1} points)`
+        : `No outliers exceeded ${params.scoreThreshold}σ${where} (${evaluated.toLocaleString()} point(s) scored)` }
     }
 
     const breakdown = ALL_OUTLIER_CHANNELS
@@ -92,57 +109,28 @@ export const dropOutliersOperation: OperationDefinition<DropOutliersParams> = {
       }
       return {
         dataset: withPoints(dataset, kept),
-        summary: `Dropped ${doomed.size} outlier point(s)${where} at >${params.scoreThreshold}σ (${breakdown})`,
+        summary: `Dropped ${doomed.size} outlier point(s)${where} at >${params.scoreThreshold}σ (${breakdown})${convergence}`,
       }
     }
 
-    return reconstructInPlace(dataset, points, doomed, profile, params, breakdown, where)
+    return reconstructInPlace(dataset, points, doomed, detection.channelsByIndex, profile, params, breakdown, where + convergence)
   },
 }
 
 /**
- * Widens the position floor to cover a legitimate sustained turn at the
- * profile's max turn rate. A profile with no turn-rate ceiling
- * (`None (vector-only)`), or a track with no derivable speed or cadence,
- * leaves the configured floor untouched.
- */
-function widenFloorsForTurning(points: readonly TrackPoint[], profile: MotionProfile, config: OutlierConfig): OutlierConfig {
-  const sampleIntervalSeconds = medianSampleIntervalSeconds(points)
-  if (sampleIntervalSeconds === null) return config
-  const speeds = derivePointSpeeds(points).filter((value): value is number => value !== undefined && Number.isFinite(value) && value > 0)
-  if (speeds.length === 0) return config
-  const characteristicSpeedMps = Math.min(Math.max(...speeds), profile.maxGroundSpeedMps)
-  const turnFloor = estimateTurnPositionFloorMeters(characteristicSpeedMps, profile.maxTurnRateDps, config.windowSize, sampleIntervalSeconds)
-  return turnFloor > config.minPositionScaleMeters ? { ...config, minPositionScaleMeters: turnFloor } : config
-}
-
-function medianSampleIntervalSeconds(points: readonly TrackPoint[]): number | null {
-  const deltas: number[] = []
-  for (let index = 1; index < points.length; index++) {
-    const previous = points[index - 1]!.time
-    const current = points[index]!.time
-    if (previous === undefined || current === undefined) continue
-    const dt = (current - previous) / 1000
-    if (dt > 0) deltas.push(dt)
-  }
-  if (deltas.length === 0) return null
-  deltas.sort((a, b) => a - b)
-  const mid = deltas.length / 2
-  return deltas.length % 2 === 0 ? (deltas[mid - 1]! + deltas[mid]!) / 2 : deltas[Math.floor(mid)]!
-}
-
-/**
- * Replaces each flagged point's position/elevation/channel values in place —
- * never its timestamp or identity fields — with a fit through the surviving
- * points around it, gated by `firstProfileViolation` exactly as `fill-gaps`
- * gates an inserted point. Consecutive flagged indices are repaired as one
- * run so a single fit spans them, rather than fitting each in isolation
- * against neighbours that are themselves flagged.
+ * Replaces each flagged point's *tripped channels* in place — never its
+ * timestamp or identity fields — with a fit through the surviving points
+ * around it, gated by `firstProfileViolation` on the dimensions that changed,
+ * exactly as `fill-gaps` gates an inserted point. Consecutive flagged indices
+ * are repaired as one run so a single fit spans them, and knots are drawn only
+ * from points that are neither synthesized nor themselves flagged, so one
+ * run's repair is never anchored on another run's spike.
  */
 function reconstructInPlace(
   dataset: Dataset,
   points: readonly TrackPoint[],
   doomed: ReadonlySet<number>,
+  channelsByIndex: ReadonlyMap<number, readonly OutlierChannel[]>,
   profile: MotionProfile,
   params: DropOutliersParams,
   breakdown: string,
@@ -151,6 +139,8 @@ function reconstructInPlace(
   const timed = requireStrictlyTimedForReconstruction(points)
   const angularChannels = angularChannelsOf(points, dataset.metadata?.channels)
   const output: TimedPoint[] = timed.map((point) => clonePoint(point) as TimedPoint)
+  const usable = (index: number) => !doomed.has(index)
+  const staleByField = derivedChannelsByField()
 
   const runs = contiguousRuns([...doomed].sort((a, b) => a - b))
   const warnings: string[] = []
@@ -158,11 +148,11 @@ function reconstructInPlace(
   let unresolved = 0
 
   for (const [runStart, runEnd] of runs) {
-    const backward = collectRealNeighbors(timed, runStart - 1, -1, params.contextPoints)
-    const forward = collectRealNeighbors(timed, runEnd + 1, 1, params.contextPoints)
+    const backward = collectRealNeighbors(timed, runStart - 1, -1, params.contextPoints, usable)
+    const forward = collectRealNeighbors(timed, runEnd + 1, 1, params.contextPoints, usable)
     if (backward.length === 0 || forward.length === 0) {
       unresolved += runEnd - runStart + 1
-      warnings.push(`Flagged run at index ${runStart}–${runEnd} sits at the edge of the track with no surviving neighbour on one side; left unchanged.`)
+      warnings.push(`Flagged run at index ${runStart}–${runEnd} sits at the edge of the track with no surviving neighbour on one side; left unchanged. Clip the track end or delete the point instead.`)
       continue
     }
 
@@ -171,17 +161,21 @@ function reconstructInPlace(
     const knots = reconstructionKnots([...backward, ...forward], left, right, profile)
     const queryTimes = timed.slice(runStart, runEnd + 1).map((point) => point.time)
     const candidates = fitChannelsAtTimes(knots, queryTimes, angularChannels)
-    const violation = firstProfileViolation([left, ...candidates, right], profile)
+    const merged = candidates.map((candidate, offset) => {
+      const index = runStart + offset
+      return mergeReconstructed(output[index]!, candidate, channelsByIndex.get(index) ?? ['position'], staleByField)
+    })
+    const horizontal = merged.some((point) => point.changed.horizontal)
+    const vertical = merged.some((point) => point.changed.vertical)
+    const violation = firstProfileViolation([left, ...merged.map((point) => point.point), right], profile, { horizontal, vertical })
     if (violation) {
       unresolved += runEnd - runStart + 1
-      warnings.push(`Flagged run at index ${runStart}–${runEnd} could not be reconstructed within the ${profile.label} profile: ${violation}; left unchanged.`)
+      warnings.push(`Flagged run at index ${runStart}–${runEnd} could not be reconstructed within the ${profile.label} profile: ${violation}; left unchanged. A wider profile (or removing the point) may be needed.`)
       continue
     }
 
-    for (let offset = 0; offset < candidates.length; offset++) {
-      output[runStart + offset] = mergeReconstructed(output[runStart + offset]!, candidates[offset]!)
-    }
-    reconstructed += candidates.length
+    for (let offset = 0; offset < merged.length; offset++) output[runStart + offset] = merged[offset]!.point
+    reconstructed += merged.length
   }
 
   const parts: string[] = []
@@ -192,17 +186,59 @@ function reconstructInPlace(
   return { dataset: withPoints(dataset, output), summary, warnings }
 }
 
-/** Keeps the original point's identity (name, timestamp, source lineage); only the fitted channels move. */
-function mergeReconstructed(original: TimedPoint, candidate: TrackPoint): TimedPoint {
-  const ext = original.ext || candidate.ext ? { ...original.ext, ...candidate.ext } : undefined
-  return {
-    ...original,
-    lat: candidate.lat,
-    lon: candidate.lon,
-    ele: candidate.ele,
-    ext,
-    provenance: { ...original.provenance, qualityFlags: ['interpolated'] },
+const RECORDED_SPEED_CHANNELS = ['ground_speed_mps', 'speed_mps'] as const
+
+/**
+ * Applies the fit to only the channels that tripped, keeping the original
+ * point's identity (name, timestamp, source lineage) and every quality flag it
+ * already had.
+ *
+ * A speed trip refits the recorded speed channel when the point carries one;
+ * otherwise the speed was derived from position, so it is position that is
+ * wrong and position that is refit. Elevation is never erased: a knot set
+ * without elevation leaves the original value in place.
+ */
+function mergeReconstructed(
+  original: TimedPoint,
+  candidate: TrackPoint,
+  tripped: readonly OutlierChannel[],
+  staleByField: ReadonlyMap<'position' | 'elevation', readonly string[]>,
+): { point: TimedPoint; changed: { horizontal: boolean; vertical: boolean } } {
+  const next = clonePoint(original) as TimedPoint
+  const recordedSpeedKeys = RECORDED_SPEED_CHANNELS.filter((key) => typeof original.ext?.[key] === 'number')
+  const refitPosition = tripped.includes('position') || (tripped.includes('speed') && recordedSpeedKeys.length === 0)
+  const refitElevation = tripped.includes('elevation') && candidate.ele !== undefined
+  const refitSpeedChannel = tripped.includes('speed') && recordedSpeedKeys.length > 0
+
+  if (refitPosition) { next.lat = candidate.lat; next.lon = candidate.lon }
+  if (refitElevation) next.ele = candidate.ele
+  if (refitSpeedChannel) {
+    for (const key of recordedSpeedKeys) {
+      const value = candidate.ext?.[key]
+      if (typeof value === 'number') next.ext = { ...next.ext, [key]: value }
+    }
   }
+
+  const flags = new Set(original.provenance?.qualityFlags ?? [])
+  flags.add('interpolated')
+  flags.add('outlier_reconstructed')
+  const stale = new Set(original.provenance?.staleChannels ?? [])
+  if (refitPosition) for (const id of staleByField.get('position') ?? []) stale.add(id)
+  if (refitElevation) for (const id of staleByField.get('elevation') ?? []) stale.add(id)
+  next.provenance = { ...original.provenance, qualityFlags: [...flags], ...(stale.size > 0 ? { staleChannels: [...stale] } : {}) }
+  return { point: next, changed: { horizontal: refitPosition, vertical: refitElevation } }
+}
+
+/** Derived channels a position or elevation change invalidates — same source of truth `edit-point` uses. */
+function derivedChannelsByField(): Map<'position' | 'elevation', string[]> {
+  ensureBuiltinDerivationsRegistered()
+  const byField = new Map<'position' | 'elevation', string[]>([['position', []], ['elevation', []]])
+  for (const derivation of listDerivations()) {
+    const ids = derivation.outputChannels.map((channel) => channel.id)
+    if (derivation.requiredInputs.some((input) => input === 'latitude' || input === 'longitude')) byField.get('position')!.push(...ids)
+    if (derivation.requiredInputs.includes('elevation')) byField.get('elevation')!.push(...ids)
+  }
+  return byField
 }
 
 function contiguousRuns(sortedIndices: number[]): [number, number][] {

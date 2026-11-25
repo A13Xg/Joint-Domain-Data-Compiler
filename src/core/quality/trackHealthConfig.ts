@@ -7,6 +7,12 @@
  */
 export interface TrackHealthConfig {
   altitudeProfile: {
+    /**
+     * False for platforms with no takeoff/climb/landing to grade (surface
+     * platforms, low-level rotary). The check then reports N/A for the
+     * platform rather than failing every honest boat or walker track.
+     */
+    enabled: boolean
     /** 1000 ft ASL in meters — TrackPoint.ele is meters. */
     floorMeters: number
     /** Fraction of points that must carry `ele` before this check runs at all. */
@@ -21,6 +27,7 @@ export interface TrackHealthConfig {
     maxClimbStartFraction: number
   }
   speedEnvelope: {
+    enabled: boolean
     /** 10 kt. */
     minSpeedMps: number
     /** Mach 2, using Mach 1 ~ 661.5 kt at sea-level standard. */
@@ -62,8 +69,15 @@ export interface TrackHealthConfig {
     minPositionScaleMeters: number
     minElevationScaleMeters: number
     minSpeedScaleMps: number
+    /**
+     * Turn rate (θ, °/s) a legitimate sustained turn can reach. Only widens the
+     * position floor so a real turn is not scored as an outlier; it is not a
+     * pass/fail limit. 30°/s matches the fast-aircraft motion profile.
+     */
+    turnRateDps: number
   }
   stagnant: {
+    enabled: boolean
     /** 0.25 mi. */
     radiusMeters: number
     /** 3 min. */
@@ -82,6 +96,21 @@ export interface TrackHealthConfig {
      *  only surfaces where a track's own fix quality was already degraded. */
     maxPoorFraction: number
   }
+  /**
+   * Dropout grading. Off by default so a caller that names no platform keeps
+   * the historical score; a platform config switches it on with that
+   * platform's allowed dropout (a helicopter masked by terrain is allowed far
+   * longer than a fighter on a range).
+   */
+  gaps: {
+    enabled: boolean
+    /** A sample interval longer than this (and than `cadenceMultiple` × the median interval) is a gap. */
+    maxGapMs: number
+    /** Gaps shorter than this multiple of the median sample interval are never gaps, whatever `maxGapMs` says. */
+    cadenceMultiple: number
+    /** Share of the timed span that may sit inside gaps before the check fails. */
+    maxLostFraction: number
+  }
   movementWindow: {
     /**
      * Deliberately equal to speedEnvelope.minSpeedMps: the window marks where the vehicle
@@ -99,6 +128,7 @@ const MIN_SPEED_MPS = 5.144 // 10 kt
 
 export const DEFAULT_TRACK_HEALTH_CONFIG: TrackHealthConfig = {
   altitudeProfile: {
+    enabled: true,
     floorMeters: 304.8,
     minElevationCoverage: 0.8,
     groundSampleCount: 5,
@@ -108,6 +138,7 @@ export const DEFAULT_TRACK_HEALTH_CONFIG: TrackHealthConfig = {
     maxClimbStartFraction: 0.9,
   },
   speedEnvelope: {
+    enabled: true,
     minSpeedMps: MIN_SPEED_MPS,
     maxSpeedMps: 680.7,
     maxViolationFraction: 0.02,
@@ -127,8 +158,10 @@ export const DEFAULT_TRACK_HEALTH_CONFIG: TrackHealthConfig = {
     minPositionScaleMeters: 1,
     minElevationScaleMeters: 1,
     minSpeedScaleMps: 0.5,
+    turnRateDps: 30,
   },
   stagnant: {
+    enabled: true,
     radiusMeters: 402.34,
     maxDurationMs: 180_000,
   },
@@ -136,6 +169,12 @@ export const DEFAULT_TRACK_HEALTH_CONFIG: TrackHealthConfig = {
     hdopThreshold: 5,
     minSatellites: 4,
     maxPoorFraction: 0.1,
+  },
+  gaps: {
+    enabled: false,
+    maxGapMs: 5_000,
+    cadenceMultiple: 3,
+    maxLostFraction: 0.02,
   },
   movementWindow: {
     speedThresholdMps: MIN_SPEED_MPS,

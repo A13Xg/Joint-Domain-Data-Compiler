@@ -12,8 +12,9 @@ import { fixedRateResampleOperation } from './resample'
 import { roundPrecisionOperation } from './round-precision'
 import { declareReferencesOperation } from './references'
 import {
-  clipTimeRangeOperation, dejitterTimestampsOperation, dropInvalidOperation, sortByTimeOperation, swapLatLonOperation,
+  clipTimeRangeOperation, dejitterTimestampsOperation, dropInvalidOperation, dropUntimedOperation, sortByTimeOperation, swapLatLonOperation,
 } from './structure'
+import { rejectScope } from './scope'
 import type { OperationDefinition } from '../recipes/model'
 import { getOperation, registerOperation } from '../recipes/registry'
 
@@ -26,7 +27,9 @@ export const offsetElevationOperation: OperationDefinition<OffsetElevationParams
   label: 'Offset elevation',
   description: 'Add a fixed elevation offset to all points with elevation.',
   validateParams: validateMeters,
-  execute: ({ dataset, params }) => {
+  // A recorded scope this operation ignored would replay as if it had applied.
+  execute: ({ dataset, params, scope }) => {
+    rejectScope(scope, 'Offset elevation')
     const result = offsetElevation(dataset.points, params.meters)
     return { dataset: withPoints(dataset, result.points), summary: result.summary }
   },
@@ -38,7 +41,8 @@ export const shiftTimeOperation: OperationDefinition<ShiftTimeParams> = {
   label: 'Shift time',
   description: 'Add a fixed timestamp offset to all timed points.',
   validateParams: validateSeconds,
-  execute: ({ dataset, params }) => {
+  execute: ({ dataset, params, scope }) => {
+    rejectScope(scope, 'Shift time')
     const result = shiftTime(dataset.points, params.seconds)
     return { dataset: withPoints(dataset, result.points), summary: result.summary }
   },
@@ -50,7 +54,8 @@ export const standardKinematicsOperation: OperationDefinition<Record<string, nev
   label: 'Derive kinematics',
   description: 'Derive standard distance, speed, heading, and timing channels.',
   validateParams: validateEmptyParams,
-  execute: ({ dataset }) => {
+  execute: ({ dataset, scope }) => {
+    rejectScope(scope, 'Derive kinematics')
     ensureBuiltinDerivationsRegistered()
     const result = runDerivation('standard-kinematics', dataset)
     return { dataset: withPoints(dataset, result.points), summary: result.summary, warnings: result.warnings }
@@ -81,6 +86,7 @@ const BUILTIN_OPERATIONS: OperationDefinition<never>[] = [
   sortByTimeOperation,
   swapLatLonOperation,
   dropInvalidOperation,
+  dropUntimedOperation,
   dejitterTimestampsOperation,
   clipTimeRangeOperation,
   declareReferencesOperation,

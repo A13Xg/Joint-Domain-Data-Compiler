@@ -3,6 +3,84 @@
 Notable user-facing and operational changes are recorded here. This project follows Semantic
 Versioning; release tags use the `vX.Y.Z` form.
 
+## 0.9.4 - 2026-11-25
+
+### Fixed
+
+- **"Rows missing timestamps" could not be removed.** CSV rows whose time would not parse import as
+  untimed points; *Drop invalid* only ever tested coordinates, and the import warning was re-printed
+  on every scan, so a successful repair looked like it had done nothing. New **Drop untimed points**
+  operation; Track Health's Schema / Parse check now shows *live* invalid and untimed counts, with the
+  import notes labelled as describing the original file.
+- **Repair → re-scan → "new" outliers at the same spot.** Five causes, all fixed in the shared
+  detector (`src/core/quality/outliers.ts`) that both the scan and *Drop outliers* use:
+  - the point *after* a spike was blamed for the spike's speed (backward difference); speed is now
+    charged to a point only when both its legs are anomalous;
+  - clustered spikes masked one another; detection now iterates to a fixed point, replacing the worst
+    point of each cluster with its neighbours' prediction (what the repair will write) and re-scoring;
+  - the first and last `window` samples were never scored, so an edge spike could never be fixed;
+  - the turn-aware position floor used the track's single fastest sample (which a spike sets), and
+    the scan and the repair computed it differently; both now use the p95 in-motion speed, capped at the
+    platform limit (this also removes a `RangeError` on tracks over ~200k points);
+  - a persistent level shift (e.g. a GPS altitude step) was read as an outlier at its edge, so every
+    removal moved the edge one sample; elevation and speed residuals are now step-aware and
+    time-proportional across holes.
+  On a 70,000-point 10 Hz recording: before, 53 → 50 → 50 → 50 flags (stuck); now 26 → 2 → 1, the
+  last being the final sample of the track, which the repair reports as "clip or delete".
+- **Outlier reconstruction refused honest repairs.** It refitted latitude, longitude and elevation for
+  every flagged point, so on high-rate data an altitude spike's untouched horizontal noise failed the
+  acceleration gate and was "left unchanged" on every Apply. *Drop outliers* (now v3) refits only the
+  channels that tripped, gates only the dimensions it changed, judges acceleration and turn rate over at
+  least one second, never anchors a fit on another flagged point, keeps existing quality flags, and
+  marks derived channels stale.
+- Track Health's **Repair flagged points** silently fell back to deleting points when the track had
+  untimed points (opening the gaps the next scan reported) and failed without a message on duplicate
+  timestamps. It now names the blocker and opens the fix; it also uses the dataset's platform profile
+  instead of always "Aircraft".
+- Antimeridian and heading safety: de-jitter *average* (179.9° and −179.9° averaged to 0°), Douglas–
+  Peucker *simplify* across the dateline, and fixed-rate resampling of heading channels (359° → 1° swung
+  through 180°).
+- Fixed-rate resample (now v2): integer-millisecond grid; a value present on only one side of an
+  interval is no longer carried across it; declared channel definitions are kept; warns how many untimed
+  points it discarded. Distance resample keeps channel definitions and warns when elevation is dropped.
+- *Shift time*, *Offset elevation*, *Derive kinematics*, *Round precision* and *Drop outliers* now reject
+  a selection scope they used to ignore silently (the history recorded a scope that never applied).
+- *Edit point* rejects out-of-range latitude/longitude, which made a saved project unopenable.
+- *Smooth* and the median elevation filter now flag the points they change; even windows report the
+  window actually used.
+- Opening a saved project no longer fails outright when an operation in its undo history has since been
+  corrected: that track's undo history is cleared with a logged warning, and the track opens as saved.
+
+### Added
+
+- **Platforms.** Every dataset has a platform — Person, Ground vehicle, Boat, Fast plane (fighter), Slow
+  plane (tanker / ISR), Helicopter, or Unconstrained — detected from its motion and confirmed by the user.
+  It drives the Track Health thresholds (speed envelope, takeoff/landing profile only for fixed-wing,
+  how long holding still is normal, allowed dropouts) and every suggested transform value. New motion
+  profiles: Person, Slow aircraft, Helicopter.
+- **Import summary card** after each file import: start, stop, elapsed, point count, Δt, untimed and
+  invalid counts, and the platform picker (non-modal, queued one per file).
+- **Presets on every threshold**: three progressive tiers (Strict / Moderate / Relaxed, Small / Medium /
+  Large, …) computed for the track's platform and cadence, plus a validated **Custom value**. The
+  suggested value glows violet with a wand icon; the HTML report records each parameter with its tier
+  (`Moderate ≈ 15 s`, `Custom 7 s ≈ Moderate`) plus the platform and any overrides.
+- **Repair dependencies made explicit**: a recommended-order checklist with live status and *Go →*
+  buttons; *Needs first* notices with fix buttons on cards whose prerequisites are unmet; a next-steps
+  banner after an Apply that created gaps or stale channels; *fix in Transform →* buttons on Track Health
+  checks that open the right card with presets pre-filled. Fill gaps' suggested threshold is exactly the
+  gap Track Health grades against, so a fill clears what the scan reports and nothing else.
+- **Gaps / Continuity** Track Health check (weight 10), active once a platform is set.
+- **Override a failed Track Health check** behind a confirmation checkbox: excluded from the score like
+  N/A (other checks keep their weights), shown as *Overridden*, saved with the project, listed in the report.
+- Verbose **?** help on every threshold, with worked examples of σ, ε, α, θ, Δt and decimal places.
+
+### Notes
+
+- Saved recipes containing *Drop outliers* v2 or *Resample to fixed rate* v1 report a version mismatch on
+  replay (the repo's convention when an operation's output changes).
+- Track Health without a platform (projects saved earlier) keeps the historical thresholds and does not
+  list the Gaps check.
+
 ## 0.9.3 - 2026-11-24
 
 ### Changed

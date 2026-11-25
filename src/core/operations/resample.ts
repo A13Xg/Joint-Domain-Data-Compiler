@@ -1,5 +1,7 @@
-import { collectChannels, inferChannelDefinitions, type Dataset, type TrackPoint } from '../model'
+import type { TrackPoint } from '../model'
 import type { OperationDefinition, OperationExecutionContext, OperationExecutionResult } from '../recipes/model'
+import { withPoints } from '../transforms'
+import { isAngularChannel, shortestAngleDelta, wrapDegrees } from './angular'
 
 export type InterpolationMode = 'linear' | 'step'
 
@@ -11,7 +13,10 @@ export interface ResampleParams {
 
 export const fixedRateResampleOperation: OperationDefinition<ResampleParams> = {
   id: 'resample-fixed-rate',
-  version: 1,
+  // v2: integer-millisecond grid, angular channels interpolated across the
+  // 0/360 seam, and a value present on only one side of an interval is no
+  // longer carried across it (that fabricated elevation through a dropout).
+  version: 2,
   label: 'Resample to fixed rate',
   description: 'Resample timed track points at a fixed frequency using linear or step interpolation.',
   validateParams,
@@ -38,7 +43,10 @@ function validateParams(value: unknown): ResampleParams {
 function executeResample(context: OperationExecutionContext<ResampleParams>): OperationExecutionResult {
   if (context.scope) throw new Error('Fixed-rate resampling currently requires full-dataset scope')
   const source = context.dataset.points.filter((point): point is TrackPoint & { time: number } => point.time !== undefined)
+  const untimed = context.dataset.points.length - source.length
   if (source.length < 2) throw new Error('Fixed-rate resampling requires at least two timed points')
+  const metadataChannels = context.dataset.metadata?.channels
+  const angular = (key: string) => isAngularChannel(key, metadataChannels)
 
   const sorted = [...source].sort((a, b) => a.time - b.time)
   for (let index = 1; index < sorted.length; index++) {
@@ -56,7 +64,9 @@ function executeResample(context: OperationExecutionContext<ResampleParams>): Op
   const output: TrackPoint[] = []
   let rightIndex = 1
   for (let sampleIndex = 0; sampleIndex < estimatedCount; sampleIndex++) {
-    const time = Math.min(endMs, startMs + sampleIndex * intervalMs)
+    // Canonical time is integer epoch milliseconds; 3 Hz would otherwise stamp 333.333… ms.
+    const time = Math.min(endMs, Math.round(startMs + sampleIndex * intervalMs))
+    if (output.length > 0 && output[output.length - 1]!.time === time) continue
     while (rightIndex < sorted.length - 1 && sorted[rightIndex]!.time < time) rightIndex++
     const left = sorted[rightIndex - 1]!
     const right = sorted[rightIndex]!
@@ -64,24 +74,22 @@ function executeResample(context: OperationExecutionContext<ResampleParams>): Op
     if (context.params.maxGapMs !== undefined && gapMs > context.params.maxGapMs && time !== left.time && time !== right.time) {
       continue
     }
-    output.push(interpolatePoint(left, right, time, context.params.interpolation))
+    output.push(interpolatePoint(left, right, time, context.params.interpolation, angular))
   }
 
   if (output.at(-1)?.time !== endMs) output.push(cloneTimedPoint(sorted.at(-1)!))
-  const channels = collectChannels(output)
-  const dataset: Dataset = {
-    ...context.dataset,
-    points: output,
-    channels,
-    metadata: context.dataset.metadata
-      ? { ...context.dataset.metadata, channels: inferChannelDefinitions(output, channels) }
-      : undefined,
-  }
+  // withPoints keeps the declared channel definitions (units, heading semantics)
+  // that re-inferring from values would lose — and a later Fill gaps needs them
+  // to know which channels wrap at 360°.
+  const dataset = withPoints(context.dataset, output)
   const skipped = estimatedCount - output.length
+  const warnings: string[] = []
+  if (skipped > 0) warnings.push(`Skipped ${skipped.toLocaleString()} grid samples inside gaps longer than ${context.params.maxGapMs} ms; those gaps remain gaps`)
+  if (untimed > 0) warnings.push(`Discarded ${untimed.toLocaleString()} untimed point(s): a fixed-rate grid needs a time for every input`)
   return {
     dataset,
-    summary: `Resampled ${sorted.length.toLocaleString()} timed points to ${output.length.toLocaleString()} points at ${context.params.rateHz} Hz`,
-    warnings: skipped > 0 ? [`Skipped ${skipped.toLocaleString()} samples across gaps larger than maxGapMs`] : [],
+    summary: `Resampled ${sorted.length.toLocaleString()} timed points to ${output.length.toLocaleString()} points at ${context.params.rateHz} Hz${skipped > 0 ? ` (${skipped.toLocaleString()} gap samples skipped)` : ''}`,
+    warnings,
   }
 }
 
@@ -90,6 +98,7 @@ function interpolatePoint(
   right: TrackPoint & { time: number },
   time: number,
   mode: InterpolationMode,
+  angular: (key: string) => boolean,
 ): TrackPoint {
   if (time <= left.time) return cloneTimedPoint(left)
   if (time >= right.time) return cloneTimedPoint(right)
@@ -101,9 +110,14 @@ function interpolatePoint(
   for (const key of extKeys) {
     const a = left.ext?.[key]
     const b = right.ext?.[key]
-    if (typeof a === 'number' && typeof b === 'number') ext[key] = interpolateNumber(a, b, ratio)
-    else if (a !== undefined) ext[key] = a
-    else if (b !== undefined) ext[key] = b
+    if (typeof a === 'number' && typeof b === 'number') {
+      ext[key] = angular(key) ? wrapDegrees(a + shortestAngleDelta(a, b) * ratio) : interpolateNumber(a, b, ratio)
+    } else if (typeof a !== 'number' && typeof b !== 'number' && a !== undefined) {
+      // Text/boolean labels hold from the left sample; a number present on only
+      // one side has nothing to interpolate toward and is left out rather than
+      // carried across the interval as if it had been measured there.
+      ext[key] = a
+    }
   }
 
   return {
@@ -138,7 +152,7 @@ function interpolatedProvenance(left: TrackPoint, right: TrackPoint): TrackPoint
 }
 
 function interpolateOptionalNumber(a: number | undefined, b: number | undefined, ratio: number): number | undefined {
-  if (a === undefined || b === undefined) return a ?? b
+  if (a === undefined || b === undefined) return undefined
   return interpolateNumber(a, b, ratio)
 }
 
