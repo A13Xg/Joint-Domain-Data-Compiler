@@ -66,6 +66,19 @@ function dosDateTime(date) {
   }
 }
 
+/**
+ * The Unix permission bits to record for an entry. On Windows `stat.mode` has
+ * no real permission bits (every writable file reports 0o666), which would
+ * have shipped the release zip with world-writable, non-executable files for
+ * anyone extracting it with a Unix tool. There the mode is derived from what
+ * the entry is instead.
+ */
+export function unixPermissions(statMode, name, directory, platform = process.platform) {
+  if (platform !== 'win32') return statMode & 0o777
+  if (directory) return 0o755
+  return /\.(exe|dll|node)$/i.test(name) ? 0o755 : 0o644
+}
+
 /** Every file and directory under `root`, directories first, in a stable order. */
 function walk(root) {
   const entries = []
@@ -108,7 +121,7 @@ export function writeZip(sourceDir, outFile, rootName, extraFiles = [], { appFol
       directory,
       full,
       mtime: stat.mtime,
-      mode: stat.mode & 0o777,
+      mode: unixPermissions(stat.mode, full, directory),
     })),
     ...extraFiles.map(({ name, data }) => ({ name: `${rootName}/${name}`, directory: false, data: Buffer.from(data), mtime: new Date(), mode: 0o644 })),
   ]

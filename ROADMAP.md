@@ -218,7 +218,7 @@ session). Kept here only as the historical record other roadmap sections cross-r
 
 A batch of smaller defects to be fixed together, independent of the feature phases above.
 
-- [ ] **Remove high-severity build-tool dependency advisories** — Current `npm audit` reports
+- [x] **Remove high-severity build-tool dependency advisories** — Current `npm audit` reports
   high-severity vulnerabilities in transitive `tar` (resolved as 7.5.22) and `unzipper`
   (0.12.3), pulled in by `electron-builder` 26.15.3. They are development/build dependencies;
   `npm audit --omit=dev --audit-level=high` currently reports zero production vulnerabilities,
@@ -227,6 +227,10 @@ A batch of smaller defects to be fixed together, independent of the feature phas
   compatible build-tool dependency chain without an unreviewed forced major downgrade. Acceptance:
   `npm audit --audit-level=high` reports no high/critical advisories, `npm run check:all` passes,
   and Linux/Windows packaging smoke checks pass.
+  _Done 2026-12-09:_ electron-builder 26.18.0 brings `unzipper` 0.12.5, and an `overrides` entry
+  moves `tar` to 8.1.5 (app-builder-lib only calls `tar.create`/`tar.extract`, unchanged in 8.x).
+  `npm audit --audit-level=high` is clean; 11 moderate `glob`/`minimatch` findings remain inside
+  electron-builder, fixable only by a downgrade to 25.x.
 
 ---
 
@@ -247,8 +251,8 @@ Issues are tracked in GitHub with these labels:
 
 ### Node.js & Runtimes
 - **Current minimum:** Node 22 (required by Vite 8, File/Blob/Web Crypto APIs)
-- **Electron:** Follows 6-month major-version cadence with security patches (currently 42.10.x;
-  Electron 42.10 declares `engines.node >=22`, matching our minimum)
+- **Electron:** Stay on a supported major (Electron supports the latest three; currently 45.x,
+  which declares `engines.node >= 22.12.0`, inside our minimum)
 - **Timeline:** Quarterly minor-version bumps; major versions with full test suite
 
 ### Format Support

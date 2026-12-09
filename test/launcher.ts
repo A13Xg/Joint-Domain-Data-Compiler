@@ -19,8 +19,9 @@ function check(name: string, condition: boolean, detail = ''): void {
   console.log(`  [${condition ? 'PASS' : 'FAIL'}] ${name}${detail ? ` — ${detail}` : ''}`)
 }
 
-const source = readFileSync('launcher/Launcher.cs', 'utf8')
-const mainProcess = readFileSync('electron/main.cjs', 'utf8')
+// CRLF-normalized so the multi-line patterns below also hold on a Windows checkout.
+const source = readFileSync('launcher/Launcher.cs', 'utf8').replace(/\r\n/g, '\n')
+const mainProcess = readFileSync('electron/main.cjs', 'utf8').replace(/\r\n/g, '\n')
 const installerHook = readFileSync('build/installer.nsh', 'utf8')
 const pkg = JSON.parse(readFileSync('package.json', 'utf8')) as {
   build: { appId: string; productName: string; win: { executableName: string; extraFiles?: { from: string; to: string; filter: string[] }[] }; nsis: { include?: string } }

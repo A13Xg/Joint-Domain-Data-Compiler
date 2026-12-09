@@ -12,10 +12,10 @@ notices to accompany every copy.
 | Package | Version | License |
 |---|---|---|
 | leaflet | 1.9.4 | BSD-2-Clause |
-| papaparse | 5.5.3 | MIT |
-| react | 19.2.7 | MIT |
-| react-dom | 19.2.7 | MIT |
-| scheduler | 0.27.0 | MIT |
+| papaparse | 5.7.1 | MIT |
+| react | 19.3.1 | MIT |
+| react-dom | 19.3.1 | MIT |
+| scheduler | 0.28.0 | MIT |
 
 ## Other components
 
@@ -64,7 +64,7 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### papaparse 5.5.3
+### papaparse 5.7.1
 
 https://www.papaparse.com/
 
@@ -91,7 +91,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### react 19.2.7
+### react 19.3.1
 
 https://react.dev/
 
@@ -119,7 +119,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### react-dom 19.2.7
+### react-dom 19.3.1
 
 https://react.dev/
 
@@ -147,7 +147,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### scheduler 0.27.0
+### scheduler 0.28.0
 
 https://react.dev/
 

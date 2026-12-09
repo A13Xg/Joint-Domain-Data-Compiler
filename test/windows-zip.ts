@@ -10,7 +10,7 @@ import { randomBytes } from 'node:crypto'
 import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { crc32, inflateRawSync } from 'node:zlib'
-import { LAUNCHER_FILE_NAME, README_TEXT, windowsZipName, writeZip } from '../scripts/package-zip.mjs'
+import { LAUNCHER_FILE_NAME, README_TEXT, unixPermissions, windowsZipName, writeZip } from '../scripts/package-zip.mjs'
 
 let failures = 0
 function check(name: string, condition: boolean, detail = ''): void {
@@ -90,6 +90,14 @@ const kml = entries.find((entry) => entry.name.endsWith('.kml'))!
 check('compressible data is deflated', kml.method === 8 && kml.compressed < kml.size)
 const exe = entries.find((entry) => entry.name.endsWith('.exe'))!
 check('Unix permission bits are recorded for Unix extractors', exe.madeBy >> 8 === 3 && ((exe.external >>> 16) & 0o777) === 0o755)
+const pak = entries.find((entry) => entry.name.endsWith('en-US.pak'))!
+check('data files are never recorded group- or world-writable', ((pak.external >>> 16) & 0o022) === 0)
+// The release zip is built on a Windows runner, where stat reports no real
+// permission bits: the mode must come from the entry itself there.
+check('on Windows executables are recorded 0755', unixPermissions(0o100666, 'app/JointDomainDataCompiler.exe', false, 'win32') === 0o755 && unixPermissions(0o100666, 'x/ffmpeg.DLL', false, 'win32') === 0o755)
+check('on Windows other files are recorded 0644', unixPermissions(0o100666, 'resources/app.asar', false, 'win32') === 0o644)
+check('on Windows directories are recorded 0755', unixPermissions(0o040666, 'locales', true, 'win32') === 0o755)
+check('elsewhere the real permission bits are kept', unixPermissions(0o100750, 'run.sh', false, 'linux') === 0o750)
 const folder = entries.find((entry) => entry.name === 'Joint Domain Data Compiler/')!
 check('directories carry the MS-DOS directory bit', (folder.external & 0x10) === 0x10)
 

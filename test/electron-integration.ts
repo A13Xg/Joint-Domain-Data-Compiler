@@ -51,7 +51,9 @@ check('Archived filename is reduced to a sanitized basename', safeArchiveName('.
 check('Empty archived filename falls back to a safe default', safeArchiveName('') === 'file')
 check('Non-string archive filename is rejected', rejects(() => safeArchiveName({})))
 
-const mainProcessSource = readFileSync(resolve(process.cwd(), 'electron/main.cjs'), 'utf8')
+// CRLF-normalized: a Windows checkout (core.autocrlf) would otherwise fail every
+// pattern below that spans a line break.
+const mainProcessSource = readFileSync(resolve(process.cwd(), 'electron/main.cjs'), 'utf8').replace(/\r\n/g, '\n')
 check('Desktop app removes Electron default menu bar', /Menu\.setApplicationMenu\(null\)/.test(mainProcessSource))
 check('KMZ decompression has a bounded output limit', mainProcessSource.includes('inflateRawSync(payload, { maxOutputLength: MAX_KML_LIBRARY_BYTES })'))
 check('Bundled seed reset has an explicit IPC handler', mainProcessSource.includes('IPC_CHANNELS.reseed') && mainProcessSource.includes('seedKmlLibrary(kmlSeedDirectory(), dir)'))
