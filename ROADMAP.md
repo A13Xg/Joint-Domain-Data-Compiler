@@ -9,8 +9,17 @@ audit of parsers, exporters, accessibility, settings, tests, desktop integration
 checks; the rest are carryover, which is why the total list is longer than that — nothing was
 trimmed to hit a number.
 
-**Current Release:** v0.8.0
-**Latest Stable:** v0.8.0
+**Current development version:** v0.9.5 on `main`
+
+**Latest published release at the 2026-12-09 review:** [v0.9.3](https://github.com/A13Xg/Joint-Domain-Data-Compiler/releases/tag/v0.9.3)
+
+---
+
+## Proposed block upgrade: Reliable from import to export
+
+- [ ] **JDDC workbench reliability block** — [Read the full upgrade proposal](docs/JDDC-WORKBENCH-UPGRADE.md)
+  for the recent-change review, ordered workstreams, scope and release gates. Track it here as
+  one block; existing roadmap items stay open unless separately completed.
 
 ---
 
