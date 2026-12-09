@@ -3,6 +3,42 @@
 Notable user-facing and operational changes are recorded here. This project follows Semantic
 Versioning; release tags use the `vX.Y.Z` form.
 
+## 0.9.4 - 2026-12-09
+
+### Security
+
+- **Electron 42.11.18 → 45.6.2.** Electron supports only the latest three majors, so 42 stopped
+  receiving Chromium and V8 security fixes when 45 shipped on 2026-10-21. The main process uses no
+  API changed in 43–45; the packaged Windows build was launched unpacked, with the GPU on, from
+  the zip and as the portable executable.
+- **No high-severity advisories left in the build tooling** (the ROADMAP item from #56).
+  electron-builder 26.15.3 → 26.18.0 brings `unzipper` 0.12.5 (Zip Slip fix), and an `overrides`
+  entry moves `tar` to 8.1.5, which fixes 23 symlink-escape, PAX-injection and DoS advisories;
+  app-builder-lib only calls `tar.create` and `tar.extract`, whose API is unchanged in 8.x. Also
+  `cross-spawn` 7.1.2 (#55) and every other dependency at its newest in-range version. `npm audit`
+  is down to 11 moderate `glob`/`minimatch` findings inside electron-builder, fixable only by a
+  downgrade to 25.x; the shipped app has none.
+
+### Fixed
+
+- **The Windows release zip recorded every file as world-writable and nothing as executable.**
+  The zip is built on a Windows runner, where `stat` has no real permission bits (every file is
+  0666), and those were written into the Unix attributes. Modes are now derived from the entry on
+  Windows: 0755 for directories and `.exe`/`.dll`/`.node`, 0644 otherwise.
+- `npm test` passes on a Windows checkout: the source-pattern checks in
+  `test/electron-integration.ts` and `test/launcher.ts` failed on CRLF line endings.
+- The pre-commit patch bump now updates `package-lock.json`'s root version too, so an auto-bumped
+  commit no longer leaves the lockfile one version behind `package.json`.
+
+### Changed
+
+- CI and release workflows read the Node version from `.nvmrc` instead of repeating it; GitHub
+  Actions updated to their latest releases (still pinned by SHA), including
+  dependency-review-action v5 and action-gh-release v3 (Node 24 runtimes).
+- `.github/dependabot.yml` added: weekly npm and GitHub Actions updates, with minor and patch bumps
+  grouped into one PR per ecosystem and dependency type.
+- `engines.node` is `>=22.12.0`, the floor Electron 45 itself declares.
+
 ## 0.9.3 - 2026-11-24
 
 ### Changed

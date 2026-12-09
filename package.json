@@ -1,7 +1,7 @@
 {
   "name": "joint-domain-data-compiler",
   "private": true,
-  "version": "0.9.3",
+  "version": "0.9.4",
   "description": "Local-first trajectory and TSPI workbench for importing, analyzing, transforming, comparing, visualizing, saving, and exporting track data.",
   "license": "AGPL-3.0-only",
   "desktopName": "JointDomainDataCompiler",
@@ -12,7 +12,7 @@
   "main": "electron/main.cjs",
   "type": "module",
   "engines": {
-    "node": ">=22"
+    "node": ">=22.12.0"
   },
   "scripts": {
     "prepare": "node scripts/setup-git-hooks.mjs",
@@ -169,7 +169,8 @@
     }
   },
   "overrides": {
-    "@electron/get": "^5.1.0"
+    "@electron/get": "^5.1.0",
+    "tar": "^8.1.5"
   },
   "dependencies": {
     "leaflet": "^1.9.4",
@@ -188,8 +189,8 @@
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^6.0.1",
     "concurrently": "^10.0.7",
-    "electron": "^42.11.18",
-    "electron-builder": "26.15.3",
+    "electron": "^45.6.2",
+    "electron-builder": "26.18.0",
     "esbuild": "^0.28.1",
     "eslint": "^10.3.0",
     "eslint-plugin-react-hooks": "^7.1.1",

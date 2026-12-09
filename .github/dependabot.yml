@@ -1,0 +1,30 @@
+# Version updates for the two ecosystems this repository actually uses.
+# Minor and patch bumps arrive as one grouped PR per ecosystem and dependency
+# type, so a week of upstream releases is one review rather than a dozen.
+# Major bumps stay individual: each one (Electron, TypeScript, Vite...) needs
+# its own look at the changelog and, for Electron, a packaged smoke run.
+# Security updates are separate and still open as soon as an advisory lands.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 10
+    groups:
+      runtime-minor-patch:
+        dependency-type: production
+        update-types: [minor, patch]
+      dev-minor-patch:
+        dependency-type: development
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      github-actions:
+        patterns: ['*']

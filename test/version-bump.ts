@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { nextPatchVersion } from '../scripts/bump-patch-version.mjs'
+import { nextPatchVersion, withLockVersion } from '../scripts/bump-patch-version.mjs'
 import { shouldTagRelease } from '../scripts/check-version-bump.mjs'
 import { configureGitHooks } from '../scripts/setup-git-hooks.mjs'
 
@@ -24,6 +24,15 @@ check('Build-metadata suffix is preserved across a patch bump', nextPatchVersion
 let rejected = false
 try { nextPatchVersion('1.2') } catch { rejected = true }
 check('Malformed version is rejected', rejected)
+
+{
+  const lock = { name: 'x', version: '1.0.0', lockfileVersion: 3, packages: { '': { name: 'x', version: '1.0.0' }, 'node_modules/a': { version: '2.0.0' } } }
+  const synced = withLockVersion(lock, '1.0.1') as typeof lock
+  check('Lockfile top-level version follows package.json', synced.version === '1.0.1')
+  check('Lockfile root package version follows package.json', synced.packages[''].version === '1.0.1')
+  check('Lockfile dependency versions are untouched', synced.packages['node_modules/a'].version === '2.0.0')
+  check('Lockfile sync does not mutate its input', lock.version === '1.0.0' && lock.packages[''].version === '1.0.0')
+}
 
 check('No prior version never tags (first commit)', shouldTagRelease(null, '0.1.0') === false)
 check('Unchanged version never tags', shouldTagRelease('0.8.0', '0.8.0') === false)
