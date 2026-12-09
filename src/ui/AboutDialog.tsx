@@ -86,6 +86,13 @@ export function AboutDialog({ onClose }: Props) {
             This program is for use with notional data and should never be used as a source of
             &quot;Truth Data&quot; or &quot;Evidentiary Data.&quot; Please use responsibly and with discretion.
           </p>
+          {/* Desktop only: the browser build keeps no archive folder. */}
+          {window.jointDomainCompiler?.fileArchive && (
+            <p className="muted small about-archive-note">
+              The desktop app keeps local copies of imported and exported files, plus a crash-recovery file while work is
+              unsaved, in its archive folder on this machine. Nothing is uploaded.
+            </p>
+          )}
         </section>
 
         <div className="dialog-actions">

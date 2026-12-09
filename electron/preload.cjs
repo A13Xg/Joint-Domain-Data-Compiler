@@ -22,6 +22,12 @@ const IPC_CHANNELS = Object.freeze({
   saveReportPdf: 'report:save-pdf',
   setUnsavedChanges: 'window:set-unsaved-changes',
   launchSuiteApp: 'suite:launch',
+  recoveryAcknowledge: 'recovery:acknowledge',
+  recoveryCheck: 'recovery:check',
+  recoveryClear: 'recovery:clear',
+  recoveryDiscard: 'recovery:discard',
+  recoveryRead: 'recovery:read',
+  recoveryWrite: 'recovery:write',
 })
 
 contextBridge.exposeInMainWorld('jointDomainCompiler', {
@@ -64,4 +70,14 @@ contextBridge.exposeInMainWorld('jointDomainCompiler', {
   // SUITE_APPS list this call site can't see — the renderer cannot open any
   // window this wasn't already going to allow.
   launchSuiteApp: (appType, bytes) => ipcRenderer.invoke(IPC_CHANNELS.launchSuiteApp, appType, bytes),
+  // Crash recovery. `read` takes no name: the main process decides which
+  // snapshot is on offer, so the renderer cannot ask it to read any other file.
+  recovery: {
+    check: () => ipcRenderer.invoke(IPC_CHANNELS.recoveryCheck),
+    read: () => ipcRenderer.invoke(IPC_CHANNELS.recoveryRead),
+    write: (bytes) => ipcRenderer.invoke(IPC_CHANNELS.recoveryWrite, bytes),
+    clear: () => ipcRenderer.invoke(IPC_CHANNELS.recoveryClear),
+    discard: () => ipcRenderer.invoke(IPC_CHANNELS.recoveryDiscard),
+    acknowledge: () => ipcRenderer.invoke(IPC_CHANNELS.recoveryAcknowledge),
+  },
 })

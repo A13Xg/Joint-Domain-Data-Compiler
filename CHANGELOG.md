@@ -3,6 +3,40 @@
 Notable user-facing and operational changes are recorded here. This project follows Semantic
 Versioning; release tags use the `vX.Y.Z` form.
 
+## 0.9.6 - 2026-12-09
+
+### Added
+
+- **Crash recovery in the desktop app.** While a project has unsaved changes, a recovery copy
+  (`.jddc-project` format) is written a few seconds after each change to
+  `<archive>/recovery/<DDMMMYY_HHMM>.tmp`, beside the file archive's `inputs/` and `outputs/`.
+  The time has no colon, which Windows forbids in file names. Each write goes to a `.partial`
+  first and is renamed, so a crash mid-write leaves the previous copy intact. Saving the project
+  or quitting normally deletes it. If one is left at the next launch, or after *Reload* following
+  a renderer crash, the workbench shows **Crash detected**: *Recover session* restores it through
+  the normal archive validator and leaves it marked unsaved; *Clear cached state* deletes the
+  recovery file. Quitting without answering keeps it for the next launch. The browser build has
+  no recovery copy. New harness: `test/electron-recovery.ts`.
+- The About dialog has one line of small print (desktop only) saying that imported/exported files
+  and the crash-recovery file are kept in the local archive folder and nothing is uploaded.
+
+### Changed
+
+- The renderer-crash dialog says a recovery copy was kept instead of "unsaved changes are lost"
+  when one exists.
+- ROADMAP: reliability-block proposal (`docs/JDDC-WORKBENCH-UPGRADE.md`); version history brought
+  up to date; stale test counts, an unsupported performance-baseline table, the macOS release
+  claim and a long-resolved recipe-replay limitation corrected; export round-trip fidelity matrix
+  added as a planned item. Harness counts corrected across README, CONTRIBUTING, AGENTS and
+  ARCHITECTURE.
+
+## 0.9.5 - 2026-12-09
+
+### Changed
+
+- Dependabot ignores `@types/node` and TypeScript major updates (#59): `@types/node` tracks the
+  Node 22 floor, and TypeScript 7 is not yet a supported typescript-eslint peer.
+
 ## 0.9.4 - 2026-12-09
 
 ### Security

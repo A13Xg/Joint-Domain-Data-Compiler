@@ -103,7 +103,7 @@ npm run dev:desktop
 ### Running Tests
 
 ```bash
-# Full test suite (101+ harnesses)
+# Full test suite (110 harnesses)
 npm test
 
 # Linting

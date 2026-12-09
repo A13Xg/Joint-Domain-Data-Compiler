@@ -20,8 +20,10 @@ material behind `public/user-guide.html`, and stands on its own as a developer r
   libraries JDDC is built on, "A13Xg Industries" copyright attribution, the AGPL-3.0 license
   notice with links to the license and the complete source code (the offer AGPL section 13
   requires toward network users of the browser build), and a disclaimer that the app is for
-  notional data only and not a source of Truth/Evidentiary Data. Closes on Escape, backdrop
-  click, or the Close button.
+  notional data only and not a source of Truth/Evidentiary Data. In the desktop app only, a
+  small-print note below it says that local copies of imported/exported files, and a
+  crash-recovery file while work is unsaved, are kept in the archive folder on this machine and
+  nothing is uploaded. Closes on Escape, backdrop click, or the Close button.
 
 ### Sidebar
 - **"+ Load data" button** — opens hidden `<input type="file" multiple>` picker; accepts `.csv,.tsv,.txt,.gpx,.geojson,.json,.kml,.kmz,.nmea,.gps,.log,.gpb,.bin,.msnP5,.rpt,.teq`
@@ -94,6 +96,12 @@ Always present; tabs enabled/disabled by state:
 ### Unsaved Changes Guard
 - Browser: `beforeunload` prompt when `projectDirty`
 - Electron: native close-confirmation dialog (text: "This project has unsaved changes. Closing now discards every change made since the last save."); buttons: "Close without saving" (closes) / "Cancel" (default, aborts close)
+
+### Crash Recovery (Electron Only)
+- **Snapshot** — while `projectDirty` and at least one dataset is loaded, a gzip `.jddc-project` snapshot is written 5 s after the last change to `<archive>/recovery/<DDMMMYY_HHMM>.tmp` (local time, no colon because Windows forbids it), via a `.partial` + rename; each write removes the previous snapshot
+- **Cleared** — when the project becomes clean (saved, or emptied) and on a clean quit
+- **Crash detected dialog** — at launch, if a snapshot is left over (or after Reload following a renderer crash): title "Crash detected", file name / saved time / size; buttons **"Clear cached state"** (deletes every recovery file, starts empty) and **"Recover session"** (default; restores the snapshot through the normal archive validator and leaves it marked unsaved). Escape and backdrop clicks are ignored: one of the two must be chosen
+- **Unanswered prompt** — quitting without choosing keeps the snapshot for the next launch
 
 ---
 
@@ -978,6 +986,7 @@ Call-site labels:
 - **DevTools** — auto-opened in detached mode when `isDev` (unless `JDDC_NO_DEVTOOLS`)
 - **KML library IPC** — handlers: `list`, `save`, `readText`, `remove`, `reseed`, `reveal`
 - **File archive IPC** — handlers: `archiveFile`, `revealArchive`
+- **Crash recovery IPC** — handlers: `recoveryCheck`, `recoveryRead` (no name argument: only the snapshot on offer), `recoveryWrite` (≤ 512 MB), `recoveryClear` (keeps a snapshot still on offer), `recoveryDiscard`, `recoveryAcknowledge`
 - **Window-state IPC** — `setUnsavedChanges` (one-way send)
 - **Diagnostics IPC** — `saveDiagnostics` (native save dialog, returns path or null)
 - **Report PDF IPC** — `saveReportPdf(html, suggestedName)`: HTML must be a complete document ≤ 64 MB; suggested name reduced to a bare `*.pdf` basename; returns the saved path or null
