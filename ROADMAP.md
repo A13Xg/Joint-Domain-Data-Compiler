@@ -218,9 +218,15 @@ session). Kept here only as the historical record other roadmap sections cross-r
 
 A batch of smaller defects to be fixed together, independent of the feature phases above.
 
-_Items to be outlined — placeholder, not an abandoned section._
-
-- [ ] _(to be filled in)_
+- [ ] **Remove high-severity build-tool dependency advisories** — Current `npm audit` reports
+  high-severity vulnerabilities in transitive `tar` (resolved as 7.5.22) and `unzipper`
+  (0.12.3), pulled in by `electron-builder` 26.15.3. They are development/build dependencies;
+  `npm audit --omit=dev --audit-level=high` currently reports zero production vulnerabilities,
+  so this is not a runtime-user exposure. Still, vulnerable archive tooling expands the risk of
+  developer/build-agent compromise when processing untrusted project or build inputs. Update the
+  compatible build-tool dependency chain without an unreviewed forced major downgrade. Acceptance:
+  `npm audit --audit-level=high` reports no high/critical advisories, `npm run check:all` passes,
+  and Linux/Windows packaging smoke checks pass.
 
 ---
 
