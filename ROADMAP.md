@@ -9,12 +9,33 @@ audit of parsers, exporters, accessibility, settings, tests, desktop integration
 checks; the rest are carryover, which is why the total list is longer than that — nothing was
 trimmed to hit a number.
 
-**Current Release:** v0.8.0
-**Latest Stable:** v0.8.0
+**Current development version:** v0.9.6 on `main` (not a published build)
+
+**Latest published release at the 2026-12-09 review:** [v0.9.3](https://github.com/A13Xg/Joint-Domain-Data-Compiler/releases/tag/v0.9.3)
 
 ---
 
-## Phase 1: Visualization & UI Polish (Current)
+## Proposed block upgrade: Reliable from import to export
+
+- [ ] **JDDC workbench reliability block** — [Read the full upgrade proposal](docs/JDDC-WORKBENCH-UPGRADE.md)
+  for the recent-change review, ordered workstreams, scope and release gates. Track it here as
+  one block. Workstreams that advance an existing item below link to it, and that item stays the
+  place its status is recorded.
+- [x] **Crash recovery (desktop)** — _Done in 0.9.6._ While a project has unsaved changes, a
+  `.jddc-project` snapshot is written a few seconds after each change to
+  `<archive>/recovery/<DDMMMYY_HHMM>.tmp`, beside `inputs/` and `outputs/` (no colon in the time:
+  Windows forbids it). Saving or a clean quit deletes it. A snapshot found at the next launch, or
+  after Reload following a renderer crash, raises an in-app **Crash detected** dialog:
+  *Recover session* restores it through the normal archive validator and leaves it unsaved;
+  *Clear cached state* deletes the recovery file. Quitting without answering keeps it for next
+  time. Browser build: no recovery copy. Deliberately simple: one rolling file, no history.
+- [x] **Local-archive disclaimer** — _Done in 0.9.6._ One line of small print in the About dialog
+  (desktop only): imported/exported files and the crash-recovery file are kept locally in the
+  archive folder, and nothing is uploaded.
+
+---
+
+## Phase 1: Visualization & UI Polish
 
 ### Visualization Enhancements
 - [ ] **Multi-pane chart layouts** — Allow side-by-side axis scales and custom channel grouping.
@@ -95,11 +116,33 @@ session). Kept here only as the historical record other roadmap sections cross-r
   with a web/Electron parity implication, not an afternoon's work; needs that decision made before
   sizing further, not just "small-medium."
 
+  **Second prerequisite (found 2026-12-09):** *Save complete project* is a browser download in
+  both builds (`ProjectPanel.tsx` → `downloadBlob`); the desktop app never learns where the file
+  went. A recent-projects list therefore needs a real desktop Save / Save As that writes to a
+  chosen path (with a temp-file-and-rename write, so an interrupted save keeps the last good
+  file) before there is any path to remember. Workstream 5 of the reliability block depends on
+  this decision.
+
 ## New: Export
 
 - [x] **PDF report export** — Shipped in 0.7.0 (see above). Original note: the HTML analysis report had no direct PDF path; browser
   print-to-PDF is the only route today. Small if scoped as "a documented print stylesheet," larger
   if scoped as "a bundled PDF renderer" — needs a decision before sizing further.
+
+- [ ] **Export round-trip fidelity matrix** — **Significant; not started.** Export every
+  writable format (GPX, GeoJSON, KML, CSV, EAG TSPI, GPB) from one synthetic fixture that carries
+  every field the model allows — string and boolean `ext` channels, quality flags, manual-edit and
+  notional provenance, missing heights, a midnight crossing, antimeridian crossing, and
+  sub-millisecond time — then re-import each output and compare against the source, field by
+  field. The result is a committed, generated table: for each format and field, *kept exactly*,
+  *kept with stated precision loss*, *coerced*, or *dropped*. That table becomes the single
+  source for three things that are hand-written and drift today: the export-loss summary in
+  workstream 4 of the reliability block, the *GPB export is numeric-only* limitation below, and
+  the format notes in the user guide. Acceptance: a harness fails when any format's behaviour
+  changes without the table changing with it; every *dropped* or *coerced* cell has a matching
+  warning at export time; and the archive (`.jddc-project`) row is lossless in every column,
+  which is what lets the UI point users at it when they need fidelity. Medium-large: the
+  fixture and comparison are new, the exporters and parsers are reused unchanged.
 
 ## New: Testing
 
@@ -202,10 +245,6 @@ session). Kept here only as the historical record other roadmap sections cross-r
   - **Timeline:** Phase 2
   - **Impact:** Desktop-first; web/Electron parity maintained
 
-- **Constraint:** Operation history not yet recipe-safe for deterministic replay
-  - **Timeline:** Phase 1 follow-up
-  - **Impact:** Undo/redo works via snapshots; export history visible in reports
-
 - **Constraint:** Undo/redo retains full dataset snapshots, not compressed deltas
   - **Timeline:** Phase 1 follow-up, deliberately deferred (see *Memory-efficient undo* above for
     why — three consumers assume a full `Dataset` at `history.past[0]`)
@@ -273,8 +312,10 @@ Issues are tracked in GitHub with these labels:
 - **Major releases (X+)** — Architecture changes, breaking API changes (annual or less frequently)
 
 Each release includes:
-- Full test harness pass (85+ deterministic checks)
-- Native platform smoke tests (Linux/Windows/macOS)
+- Full test harness pass (every harness `npm test` runs: 110 at 0.9.6)
+- Native platform smoke tests on Linux and Windows. A `v*` tag builds and publishes those two only
+  (since 0.5.1: macOS runners bill at 10x); macOS is built on demand and its release notes say so
+  when it was not tested
 - CycloneDX SBOMs and SHA-256 checksums
 - GitHub/Sigstore provenance attestations
 - Benchmark comparison against baseline (material regressions investigated)
@@ -283,12 +324,15 @@ Each release includes:
 
 ## Performance Baselines
 
-Deterministic benchmarks run on synthetic spiral-climb datasets:
-- **100k points** — ~200ms build time, <50ms render
-- **500k points** — ~1.2s build time, <150ms render (with downsampling)
-- **1M points** — ~2.5s build time (baseline; larger datasets route through GPB or chunked export)
+Deterministic benchmarks run on synthetic spiral-climb datasets (`npm run bench`; map rendering:
+`npm run bench:map`).
 
-Results are recorded and compared at release time; material regressions must be investigated before publication.
+**No recorded baseline is committed yet.** The figures previously listed here (100k / 500k / 1M
+points with build and render times) had no recorded run or machine behind them and have been
+removed rather than kept as targets. Workstream 2 of the reliability block records the first real
+baseline — raw timings, sample counts, medians and the machine — and this section will point to it.
+Until then, compare before/after runs on the same machine and investigate material regressions
+before publication.
 
 ---
 
@@ -296,7 +340,8 @@ Results are recorded and compared at release time; material regressions must be 
 
 ### Low Priority (Stable, No Immediate Risk)
 - **3D renderer is canvas-based, not WebGL** — Works well for current perf targets; WebGL upgrade deferred pending performance assessment
-- **Operation history not yet recipe-safe** — Undo/redo works via snapshots; deterministic replay roadmapped for Phase 1 follow-up
+- ~~**Operation history not yet recipe-safe**~~ — Resolved: every Transform-tab operation has been
+  registered and replayable since 0.1.1, and named recipes replay with a source-hash check.
 
 ### Medium Priority (Plan Refactor)
 - **ExportPanel GPX preview runs synchronously** — Brief UI block on large datasets; async refactor planned for Phase 1
@@ -332,4 +377,16 @@ See `ONBOARDING.md` for developer workflow, branch strategy, and CI/CD practices
 | 0.2.0   | 2026-09-02   | IRIG/range-time parsing, stale derived-channel badge, point deletion from Table/Charts, a Settings tab, chart image export, CSV-no-timestamp warning |
 | 0.3.0   | 2026-09-04   | Configurable settings (incl. persisted default motion profile), Y-axis zoom/pan (closes the editable-graph-view build order), area/scatter and real channel-vs-channel scatter chart rendering, turn-aware outlier detection with in-place reconstruction, unified fill-gaps/drop-outliers repair engine, NMEA VTG/ZDA/GSA/GSV support, GPS fix-quality Track Health check, map accessibility label, DataTable keyboard navigation + ARIA, expanded test coverage (`stats.ts`, `geoInterpolation.ts`, motion-profile reconstruction, NMEA sentence parsing, Settings e2e) |
 | 0.4.0   | 2026-09-04   | In-app illustrated user guide and feature inventory, unit-system preference (metric / knots+feet) across every readout, cross-dataset comparison wired into the HTML report, accessible names for every control, e2e coverage for the Track Health repair flow |
+| 0.5.0   | 2026-09-04   | Desktop launch splash, JDDC application icon, docs-only changes skip Quality Gates |
+| 0.5.1   | 2026-09-04   | Splash visibility fixes; `v*` tags publish Linux and Windows only (macOS on demand) |
+| 0.6.0   | 2026-09-26   | Faster, measurable desktop startup (`JDDC_STARTUP_TRACE`), real Electron launch test |
+| 0.7.0   | 2026-09-27   | PDF report export; 3D orientation and companion-track fixes; packaged user guide fixed |
+| 0.8.0   | 2026-09-27   | JDDC Playback and Graph Analysis companion apps, `.jddc-playback` format |
+| 0.8.1   | 2026-10-03   | Published release; no separate changelog entry |
+| 0.9.0   | 2026-11-23   | Launch diagnostics log and software-rendering recovery; map selection, 3D, table-export fixes |
+| 0.9.1   | 2026-11-23   | Native Windows launcher and extract-and-run Windows zip |
+| 0.9.3   | 2026-11-24   | AGPL-3.0 licensing, in-house Leaflet bindings, consolidated dependency updates (**latest published release**) |
+| 0.9.4   | 2026-12-09   | Electron 45, build-tool advisories cleared, Windows zip permission fixes (on `main`, unreleased) |
+| 0.9.5   | 2026-12-09   | Dependabot constrained for TypeScript and Node-types majors (on `main`, unreleased) |
+| 0.9.6   | 2026-12-09   | Desktop crash recovery, local-archive disclaimer, reliability-block proposal (on `main`, unreleased) |
 | 1.0.0   | TBD          | Production-ready: mobile support, multi-user collaboration, advanced analysis |

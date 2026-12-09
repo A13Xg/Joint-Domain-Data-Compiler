@@ -11,6 +11,13 @@ export interface KmlTextResult {
   modifiedAt: number
 }
 
+/** A crash-recovery snapshot on disk: `<DDMMMYY_HHMM>.tmp` in the archive's recovery folder. */
+export interface RecoveryEntry {
+  name: string
+  bytes: number
+  modifiedAt: number
+}
+
 export interface JointDomainCompilerDesktopApi {
   platform: string
   isDesktop: boolean
@@ -39,6 +46,19 @@ export interface JointDomainCompilerDesktopApi {
   notifyRendererReady?: () => void
   /** Opens (or focuses) the Playback/Graph window and delivers a gzip .jddc-playback archive to it. */
   launchSuiteApp?: (appType: 'playback' | 'graph', bytes: ArrayBuffer) => Promise<void>
+  recovery?: {
+    /** The snapshot a crashed session left behind, or null. */
+    check: () => Promise<RecoveryEntry | null>
+    /** Bytes of the pending snapshot (a gzip .jddc-project). */
+    read: () => Promise<ArrayBuffer>
+    write: (bytes: ArrayBuffer) => Promise<RecoveryEntry>
+    /** Removes this session's snapshots; never the one still on offer. */
+    clear: () => Promise<void>
+    /** Deletes every snapshot, including the one on offer. */
+    discard: () => Promise<void>
+    /** Marks the pending snapshot as restored. */
+    acknowledge: () => Promise<void>
+  }
 }
 
 declare global {

@@ -26,7 +26,7 @@ function rejects(fn: () => unknown): boolean {
 }
 
 check('IPC channel names are unique', new Set(Object.values(IPC_CHANNELS)).size === Object.keys(IPC_CHANNELS).length)
-check('IPC surface exposes only the expected fourteen operations', Object.keys(IPC_CHANNELS).sort().join(',') === 'archiveFile,launchSuiteApp,list,openUserGuide,readText,remove,rendererReady,reseed,reveal,revealArchive,save,saveDiagnostics,saveReportPdf,setUnsavedChanges')
+check('IPC surface exposes only the expected twenty operations', Object.keys(IPC_CHANNELS).sort().join(',') === 'archiveFile,launchSuiteApp,list,openUserGuide,readText,recoveryAcknowledge,recoveryCheck,recoveryClear,recoveryDiscard,recoveryRead,recoveryWrite,remove,rendererReady,reseed,reveal,revealArchive,save,saveDiagnostics,saveReportPdf,setUnsavedChanges')
 check('Exact development origin is allowed', isAllowedAppUrl(DEV_ORIGIN, true))
 check('Development origin paths are allowed', isAllowedAppUrl(`${DEV_ORIGIN}/index.html`, true))
 check('Lookalike development origins are blocked', !isAllowedAppUrl(`${DEV_ORIGIN}.attacker.invalid`, true))

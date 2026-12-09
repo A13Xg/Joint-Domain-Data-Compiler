@@ -48,6 +48,10 @@ import { computeTrackDiff } from './core/repair/diff'
 import { RepairPreviewDialog, type RepairPreviewRequest } from './ui/RepairPreviewDialog'
 import { openUserGuide } from './ui/userGuide'
 import { AboutDialog } from './ui/AboutDialog'
+import { CrashRecoveryDialog } from './ui/CrashRecoveryDialog'
+import { acknowledgeRecovery, checkPendingRecovery, clearRecoverySnapshot, discardPendingRecovery, isCrashRecoveryAvailable, readPendingRecovery, RECOVERY_SNAPSHOT_DELAY_MS, writeRecoverySnapshot } from './desktop/crashRecovery'
+import { EMPTY_WORKSPACE_SELECTION } from './core/selection'
+import type { RecoveryEntry } from './types/desktop'
 import { DEFAULT_TRACK_HEALTH_CONFIG } from './core/quality/trackHealthConfig'
 
 // Every tab but the first (Import, above) is loaded on demand instead of
@@ -154,6 +158,14 @@ export default function App() {
   const [progress, setProgress] = useState<number | null>(null)
   const [pendingCsv, setPendingCsv] = useState<PendingCsv | null>(null)
   const [showAbout, setShowAbout] = useState(false)
+  // Crash recovery: 'checking' until the launch check answers, then 'prompt'
+  // while a leftover snapshot is on offer. Snapshots are written only once it
+  // is 'idle', so this session never overwrites what it is about to offer.
+  const [recoveryPhase, setRecoveryPhase] = useState<'checking' | 'prompt' | 'idle'>(() => isCrashRecoveryAvailable() ? 'checking' : 'idle')
+  const [recoveryEntry, setRecoveryEntry] = useState<RecoveryEntry | null>(null)
+  const [recoveryBusy, setRecoveryBusy] = useState(false)
+  const [recoveryError, setRecoveryError] = useState<string | null>(null)
+  const recoverySnapshotWritten = useRef(false)
   // The Track Health scan's own repair, held at the same Accept/Revert gate the
   // Transform tab uses. Nothing is applied until Accept, so leaving the overview
   // — or switching dataset — reverts by construction.
@@ -976,6 +988,85 @@ export default function App() {
     logger.success('project', `Restored ${restoredDatasets.length} dataset(s) from ${archive.manifest.name}`)
   }, [flashToast])
 
+  useEffect(() => {
+    if (recoveryPhase !== 'checking') return
+    let cancelled = false
+    void checkPendingRecovery().then((entry) => {
+      if (cancelled) return
+      setRecoveryEntry(entry)
+      setRecoveryPhase(entry ? 'prompt' : 'idle')
+    })
+    return () => { cancelled = true }
+  }, [recoveryPhase])
+
+  const recoverSession = useCallback(async () => {
+    setRecoveryBusy(true)
+    setRecoveryError(null)
+    try {
+      const archive = await readPendingRecovery()
+      restoreProject(archive)
+      // Recovered work exists only in the recovery file, so it is still unsaved.
+      setProjectDirty(true)
+      await acknowledgeRecovery()
+      recoverySnapshotWritten.current = true
+      setRecoveryPhase('idle')
+      setRecoveryEntry(null)
+      logger.success('recovery', `Recovered the session saved in ${recoveryEntry?.name ?? 'the recovery file'}`)
+    } catch (error) {
+      setRecoveryError(errorMessage(error))
+    } finally {
+      setRecoveryBusy(false)
+    }
+  }, [restoreProject, recoveryEntry])
+
+  const clearCachedSession = useCallback(async () => {
+    setRecoveryBusy(true)
+    setRecoveryError(null)
+    try {
+      await discardPendingRecovery()
+      setRecoveryPhase('idle')
+      setRecoveryEntry(null)
+      flashToast('Cleared the cached session and its recovery file')
+    } catch (error) {
+      setRecoveryError(errorMessage(error))
+    } finally {
+      setRecoveryBusy(false)
+    }
+  }, [flashToast])
+
+  // Snapshot unsaved work a few seconds after it stops changing; drop the
+  // snapshot once the project is saved or emptied.
+  useEffect(() => {
+    if (recoveryPhase !== 'idle' || !isCrashRecoveryAvailable()) return
+    if (!projectDirty || datasets.length === 0) {
+      if (recoverySnapshotWritten.current) {
+        recoverySnapshotWritten.current = false
+        void clearRecoverySnapshot()
+      }
+      return
+    }
+    const id = window.setTimeout(() => {
+      recoverySnapshotWritten.current = true
+      void writeRecoverySnapshot({
+        datasets,
+        histories,
+        activeDatasetId: activeId,
+        activeTab: workspace.lastWorkspaceTab,
+        selection: activeId ? { ...EMPTY_WORKSPACE_SELECTION, datasetId: activeId } : EMPTY_WORKSPACE_SELECTION,
+        workspace,
+        datasetDisplay: syncedDisplay,
+        bookmarks,
+        operationRecords,
+        namedRecipes,
+        fusionArtifacts,
+        projectName: projectName.trim() || undefined,
+        notes: projectNotes,
+        applicationVersion: __APP_VERSION__,
+      })
+    }, RECOVERY_SNAPSHOT_DELAY_MS)
+    return () => window.clearTimeout(id)
+  }, [recoveryPhase, projectDirty, datasets, histories, activeId, workspace, syncedDisplay, bookmarks, operationRecords, namedRecipes, fusionArtifacts, projectName, projectNotes])
+
   const tabs: Array<{ id: Tab; label: string; enabled: boolean }> = [
     { id: 'import', label: 'Import', enabled: true }, { id: 'mapping', label: 'CSV Mapping', enabled: !!pendingCsv },
     { id: 'overview', label: 'Overview', enabled: !!active }, { id: 'map', label: 'Map', enabled: !!active || isDesktopKmlLibraryAvailable() },
@@ -1004,6 +1095,7 @@ export default function App() {
       {dragActive && tab !== 'import' && <div className="window-drop-overlay" aria-hidden="true"><div className="window-drop-card"><div className="dropzone-icon">⬇</div><strong>Drop to import</strong><span>Files load as new datasets; a .msnP5 dropped with its .rpt and .teq is read as one set.</span></div></div>}
       <header className="app-header"><div className="brand"><span className="brand-mark">JD</span><div><h1>Joint Domain Data Compiler</h1><p>TSPI flight-data conversion &amp; analysis workbench</p></div></div><div className="header-status">{busy && <Spinner label={busy} />}<StatusLight tone={statusTone} label={statusLabel} detail={statusDetail} /><button type="button" className="header-version" onClick={() => setShowAbout(true)} title="Release information" aria-label="Release information">v{__APP_VERSION__}</button><button type="button" className="header-help" onClick={openUserGuide} title="Open the user guide" aria-label="Open the user guide">?</button></div></header>
       {showAbout && <AboutDialog onClose={() => setShowAbout(false)} />}
+      {recoveryPhase === 'prompt' && recoveryEntry && <CrashRecoveryDialog entry={recoveryEntry} busy={recoveryBusy} error={recoveryError} onRecover={() => { void recoverSession() }} onClear={() => { void clearCachedSession() }} />}
       <div className="app-body">
         <aside className="sidebar">
           <button type="button" className="primary-action" onClick={() => fileInputRef.current?.click()} title="Load data (Ctrl/⌘+O)">+ Load data</button>

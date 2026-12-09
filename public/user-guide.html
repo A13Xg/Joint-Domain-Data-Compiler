@@ -1022,6 +1022,13 @@ footer { border-top: 1px solid var(--line); margin-top: 40px; padding-top: 20px;
   <h3>Something crashed or behaved oddly</h3>
   <p>Project → <em>Export diagnostic bundle</em> collects the logs and environment details, with a
   note you write yourself. It contains no point data.</p>
+  <p>In the desktop app, unsaved work is protected against a crash. While the project has unsaved
+  changes, a recovery copy is written a few seconds after each change to a <code>recovery</code>
+  folder in the file archive (beside <code>inputs</code> and <code>outputs</code>), named for the
+  time it was written, for example <code>09DEC26_1432.tmp</code>. Saving the project or quitting
+  normally deletes it. If the app crashes, the next launch shows <em>Crash detected</em>:
+  <em>Recover session</em> restores the work (still unsaved, so save it), and <em>Clear cached
+  state</em> deletes the recovery file and starts empty. The browser version has no recovery copy.</p>
 </section>
 
 <footer>

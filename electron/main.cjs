@@ -30,6 +30,13 @@ const {
   readLaunchState,
   writeLaunchState,
 } = require('./diagnostics.cjs')
+const {
+  RECOVERY_DIR_NAME,
+  clearRecoveryFiles,
+  listRecoveryFiles,
+  readRecoveryFile,
+  writeRecoveryFile,
+} = require('./recovery.cjs')
 
 // The launch log. Opened before anything else can fail, because a packaged
 // Windows build has no console: until this existed, every warning and fatal
@@ -261,6 +268,7 @@ const SPLASH_STAGES = Object.freeze({
       'Electron runtime',
       'KML/KMZ overlay library',
       'File archive',
+      'Crash recovery',
       'Diagnostic bundles',
       'Window state',
       'User guide',
@@ -781,6 +789,9 @@ function recoverFromRendererLoss(window, details) {
   if (window.isDestroyed()) return
   // The project lived in that renderer; there is nothing left to protect.
   hasUnsavedChanges = false
+  // Its last snapshot, if any, becomes the one on offer: a reload is prompted
+  // to recover it, and quitting instead keeps it for the next launch.
+  pendingRecovery = listRecoveryFiles(recoveryDir())[0] ?? pendingRecovery
   const now = Date.now()
   rendererLosses = [...rendererLosses.filter((at) => now - at < 60_000), now]
   dismissSplash()
@@ -794,7 +805,7 @@ function recoverFromRendererLoss(window, details) {
     noLink: true,
     title: 'Joint Domain Data Compiler stopped working',
     message: 'The workbench stopped unexpectedly.',
-    detail: `Reason: ${detail}.${repeated ? ' This has happened several times in the last minute.' : ''}\n\nUnsaved changes since the last save are lost. Reloading starts a fresh workbench.\n\nA log of this session is at:\n${launchLog.path}`,
+    detail: `Reason: ${detail}.${repeated ? ' This has happened several times in the last minute.' : ''}\n\n${pendingRecovery ? 'A crash-recovery copy of your unsaved work was kept; the workbench offers to restore it after Reload or at the next launch.' : 'Unsaved changes since the last save are lost. Reloading starts a fresh workbench.'}\n\nA log of this session is at:\n${launchLog.path}`,
   }).then(({ response }) => {
     if (response === 0 && !window.isDestroyed()) {
       launchLog.info('[main] Reloading the workbench after a renderer loss')
@@ -939,6 +950,17 @@ function fileArchiveDir(direction) {
   fs.mkdirSync(dir, { recursive: true })
   return dir
 }
+
+// Beside inputs/ and outputs/, so everything the app keeps on the user's behalf
+// is in the one folder "Reveal archive" opens.
+function recoveryDir() {
+  return path.join(fileArchiveBaseDir(), RECOVERY_DIR_NAME)
+}
+
+// The snapshot a crash left behind, offered to the renderer until it is
+// recovered or discarded. While set, new snapshots and clean quits leave that
+// file alone, so closing the app without answering the prompt does not lose it.
+let pendingRecovery = null
 
 // Oldest-first pruning keeps the archive a bounded safety net instead of an
 // unbounded copy of every file the app ever touches.
@@ -1395,6 +1417,35 @@ function registerWindowStateIpc() {
   })
 }
 
+function registerRecoveryIpc() {
+  const dir = recoveryDir()
+  pendingRecovery = listRecoveryFiles(dir)[0] ?? null
+  if (pendingRecovery) launchLog.warn(`Crash recovery: found ${pendingRecovery.name} from a session that did not quit cleanly`)
+  ipcMain.handle(IPC_CHANNELS.recoveryCheck, async () => pendingRecovery)
+  ipcMain.handle(IPC_CHANNELS.recoveryRead, async () => {
+    if (!pendingRecovery) throw new Error('No crash-recovery snapshot is pending')
+    const bytes = readRecoveryFile(dir, pendingRecovery.name)
+    return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)
+  })
+  ipcMain.handle(IPC_CHANNELS.recoveryWrite, async (_event, bytes) => {
+    return writeRecoveryFile(dir, ipcBytes(bytes, MAX_ARCHIVE_FILE_BYTES), new Date(), pendingRecovery?.name ?? null)
+  })
+  // The project is clean (saved or emptied): nothing left to recover.
+  ipcMain.handle(IPC_CHANNELS.recoveryClear, async () => { clearRecoveryFiles(dir, pendingRecovery?.name ?? null) })
+  // "Clear cached state": the user chose not to recover.
+  ipcMain.handle(IPC_CHANNELS.recoveryDiscard, async () => {
+    pendingRecovery = null
+    clearRecoveryFiles(dir)
+    launchLog.info('Crash recovery: snapshot discarded by the user')
+  })
+  // Restored into the workbench; the snapshot is now ordinary unsaved work
+  // that the next write replaces.
+  ipcMain.handle(IPC_CHANNELS.recoveryAcknowledge, async () => {
+    if (pendingRecovery) launchLog.info(`Crash recovery: restored ${pendingRecovery.name}`)
+    pendingRecovery = null
+  })
+}
+
 function registerDiagnosticIpc() {
   ipcMain.handle(IPC_CHANNELS.saveDiagnostics, async (_event, text) => {
     const content = diagnosticBundleText(text)
@@ -1675,6 +1726,7 @@ function startApplication() {
     startCrashReporter()
     registerKmlLibraryIpc()
     registerFileArchiveIpc()
+    registerRecoveryIpc()
     registerDiagnosticIpc()
     registerWindowStateIpc()
     registerUserGuideIpc()
@@ -1718,6 +1770,13 @@ app.on('window-all-closed', () => {
 app.on('will-quit', () => {
   if (!isPrimaryInstance) return
   launchLog.info('Quitting')
+  // A clean quit leaves nothing to recover -- unless a crash snapshot is still
+  // waiting for the user's answer.
+  try {
+    clearRecoveryFiles(recoveryDir(), pendingRecovery?.name ?? null)
+  } catch (error) {
+    launchLog.warn(`Could not clear crash-recovery files: ${error instanceof Error ? error.message : String(error)}`)
+  }
   try {
     fs.rmSync(INSTANCE_FILE, { force: true })
   } catch {

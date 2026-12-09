@@ -285,7 +285,7 @@ one. See `CONTRIBUTING.md` for the full walkthrough.
 
 ## Testing
 
-The default suite currently includes 101 deterministic TypeScript regression harnesses covering
+The default suite currently includes 110 deterministic TypeScript regression harnesses covering
 analytics, linked visualization helpers, selection, transforms, fusion, resampling, compute
 protocol/runtime, project archives/migrations, diagnostics, recipes/plugins, geodesy, 3D
 geometry, parsers (including EAG TSPI with geographic sanity and midnight-crossing tests), bounded property/fuzz cases and exports.
@@ -294,7 +294,7 @@ The repository includes a Chromium end-to-end smoke test for the primary local w
 GPX import, linked table/chart/map/3D selection, transform, project save/open, report and
 diagnostic export, and GPX export. Bounded property/fuzz coverage exercises transforms, parsers,
 structured GeoJSON and archive corruption. It does not yet have a broader rendered-component or
-visual-snapshot suite. A reproducible benchmark harness and recorded baseline exist, but broader
+visual-snapshot suite. A reproducible benchmark harness exists, but no baseline is recorded yet, and broader
 performance coverage remains a roadmap priority.
 
 ## Test data

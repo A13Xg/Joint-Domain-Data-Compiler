@@ -34,6 +34,12 @@ const IPC_CHANNELS = Object.freeze({
   saveReportPdf: 'report:save-pdf',
   setUnsavedChanges: 'window:set-unsaved-changes',
   launchSuiteApp: 'suite:launch',
+  recoveryAcknowledge: 'recovery:acknowledge',
+  recoveryCheck: 'recovery:check',
+  recoveryClear: 'recovery:clear',
+  recoveryDiscard: 'recovery:discard',
+  recoveryRead: 'recovery:read',
+  recoveryWrite: 'recovery:write',
 })
 
 // Dev already allows a `?app=` suffix without special-casing it: `DEV_ORIGIN +
