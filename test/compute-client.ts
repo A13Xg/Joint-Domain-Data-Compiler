@@ -78,6 +78,10 @@ check('Disposed clients reject new work', disposedRejected)
   try { await stranded.promise } catch (error) { rejected = errorMessage(error) }
   check('Worker load failure rejects in-flight requests', rejected.includes('Failed to fetch worker script'))
   check('Worker load failure clears the pending map', deadClient.activeRequestCount === 0)
+  check('Worker load failure disposes the client and terminates the worker', deadClient.isDisposed && dead.terminated)
+  let retryRejected = false
+  try { deadClient.run('retry', 1, {}) } catch { retryRejected = true }
+  check('Dead worker rejects rather than accepting work that cannot finish', retryRejected)
 }
 
 {

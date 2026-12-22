@@ -85,7 +85,8 @@ discovery order), `warnings` (non-fatal parse issues, also logged), and optional
 | `src/core/operations/` | Registered, versioned, replayable operations. |
 | `src/core/recipes/` | Operation registry, `OperationRecord`, `Recipe` model. |
 | `src/core/analytics/`, `derivations/` | Derived channels (kinematics etc.). |
-| `src/core/quality/` | Quality-event detection over a dataset. |
+| `src/core/quality/` | Quality-event detection, Track Health checks, the shared outlier detector, cadence statistics. |
+| `src/core/platform/` | Platform profiles (person … fast-air), detection, per-platform Track Health config, transform presets. |
 | `src/core/fusion/` | Multi-source registration and combination. |
 | `src/core/p5/` | P5 CTS recording codec: block/subframe framing, roster, in-place byte patching, live-document registry. |
 | `src/core/exporters/` | `Dataset` → file bytes/text. |
@@ -223,6 +224,36 @@ what is wrong with the data. Helpers map events onto an index or time range
 (`eventsOverlappingIndexRange`, `eventsOverlappingTimeRange`) so panels can highlight
 without re-detecting.
 
+### Track Health, outliers and platforms
+
+Track Health (`trackHealth.ts`, `trackHealthChecks.ts`) grades a dataset against a
+`TrackHealthConfig`. `core/platform/platforms.ts` maps the dataset's `platform` to that config
+(`trackHealthConfigFor`): which checks are enabled (the takeoff/landing profile only for
+fixed-wing), the speed envelope, stagnant limits, outlier turn rate (θ) and the allowed dropout
+for the Gaps check. A dataset with no platform keeps `DEFAULT_TRACK_HEALTH_CONFIG`, which
+reproduces the historical scores; the Gaps check is omitted entirely there. Checks report
+`remedies` (operation id + presets) that the UI turns into "fix in Transform →" buttons; user
+`overrides` exclude failed checks from the score exactly like N/A.
+
+`detectOutliers` is shared by the scan and the `drop-outliers` operation, and both call
+`turnAwarePositionFloor` (p95 in-motion speed, capped at the platform limit — never the max,
+which a spike sets). Detection iterates to a fixed point: the worst point of each run of
+over-threshold points is replaced by its neighbours' prediction (what a reconstruction writes)
+and its neighbourhood re-scored, with channel scales frozen after pass 1. Speed is charged to a
+point only when both adjacent legs are anomalous; elevation and speed residuals are step-aware
+(a value on either side's level is not an outlier) and time-proportional across holes. The
+invariant this buys: **a repair followed by a re-scan finds nothing new at the same spot.**
+
+### Repair dependencies
+
+`core/operations/prerequisites.ts` is the one statement of how operations depend on each other:
+`operationPrerequisites` (what must run first — invalid coords, untimed points, ordering,
+duplicates), `suggestFollowUps` (what an applied change set up — gaps opened, stale derived
+channels) and `repairPipeline` (the recommended order with live status). Gap thresholds are shared
+with Track Health (`scanGapThresholdMs`) so Fill gaps and the Gaps check agree on what a gap is,
+and synthesized (`interpolated`) points are never re-flagged — together these are what stop a
+drop → fill → re-scan loop.
+
 ---
 
 ## 8. Cross-tab state
@@ -269,6 +300,13 @@ being guessed at.
 
 Add a migrator when you change the manifest shape. Do not mutate schema v2 in place.
 
+Undo history is stored as deltas and rebuilt on restore by **re-executing** recorded operations
+and checking their output fingerprints. When a recorded operation uses a supported older operation version, restore clears only that
+dataset's undo history with a logged warning after validating the full snapshot. Unknown or newer
+versions, malformed deltas and fingerprint mismatches still reject the archive. `Dataset.platform`,
+`platformSource` and `healthOverrides` are labels, not data: they are outside the fingerprint, are
+not undo steps (undo/redo keep the current labels), and may appear in history patches.
+
 ---
 
 ## 10. Invariants
@@ -281,8 +319,8 @@ Breaking any of these is a correctness bug, not a style issue.
 2. **Preserve provenance and quality flags through transforms.**
 3. **Transforms are pure.** Clone; never mutate the input array or its points.
 4. **Coordinate math is antimeridian-safe.** Longitude (and angular channels like
-   heading/bearing) unwrap across the 0/360 and ±180 seams before interpolation and
-   re-wrap after.
+   heading/bearing) unwrap across the 0/360 and ±180 seams before interpolation,
+   averaging, projection or window medians, and re-wrap after.
 5. **Resampling uses monotone cubic** (Fritsch–Carlson), never a naive spline —
    overshoot past true local extrema is a worse error than the linear interpolation
    it replaces.
@@ -351,7 +389,7 @@ has a schema.
 ## 12. Verifying a change
 
 ```bash
-npm run check:all     # lint + 110 test harnesses + build + app health
+npm run check:all     # lint + 111 test harnesses + build + app health
 npm run check:e2e     # 10 Playwright workflow tests (needs chromium)
 npm run check:full    # check:all + check:e2e (desktop smoke still needs build:desktop:*)
 npx tsc -b            # types only, fastest feedback

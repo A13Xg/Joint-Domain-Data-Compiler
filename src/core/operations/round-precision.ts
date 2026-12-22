@@ -26,6 +26,7 @@ export const roundPrecisionOperation: OperationDefinition<RoundPrecisionParams> 
   validateParams: validateRoundPrecisionParams,
   execute: ({ dataset, params, scope }) => {
     if (scope?.timeRange) throw new Error('Round precision does not support time-range scope')
+    if (scope?.indexSet) throw new Error('Round precision does not support set-based scope')
     const range = scope?.indexRange
     const lower = range ? Math.min(range.start, range.end) : 0
     const upper = range ? Math.max(range.start, range.end) : dataset.points.length - 1

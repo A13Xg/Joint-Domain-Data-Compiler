@@ -75,5 +75,7 @@ test('the repaired points are marked as reconstructed, not passed off as observe
   // Never fabricate data silently (AGENTS.md non-negotiable #1): a refitted
   // sample has to stay countable and distinguishable from a recorded one, which
   // Track Metrics' point accounting reports straight off `provenance`.
-  await expect(interpolatedRow(page).locator('td').last()).toHaveText('6')
+  // Exactly the three displaced samples should be reconstructed; their clean
+  // neighbors must remain observed.
+  await expect(interpolatedRow(page).locator('td').last()).toHaveText('3')
 })

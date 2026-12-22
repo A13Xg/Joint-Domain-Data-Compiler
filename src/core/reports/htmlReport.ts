@@ -1,3 +1,4 @@
+import { isPlatformId, PLATFORMS } from '../platform/platforms'
 import type { Dataset, TrackPoint } from '../model'
 import type { OperationRecord } from '../recipes/model'
 import type { ProjectBookmark } from '../../persistence/project/manifest'
@@ -222,13 +223,35 @@ ${metric('Valid coordinates', stats.validCoordCount.toLocaleString('en-US'))}
 ${metric('Distance', `${formatNumber(stats.distanceMeters / 1000)} km`)}
 ${metric('Duration', formatDuration(stats.durationMs))}
 ${metric('Quality events', events.length.toLocaleString('en-US'))}
+${metric('Platform', platformLabel(dataset))}
 </div>
+${dataset.healthOverrides && dataset.healthOverrides.length > 0 ? listSection('Track Health overrides', dataset.healthOverrides.map((id) => `${id} — failed, excluded from the score by user override`), '') : ''}
 ${options.includeSourceMetadata ? buildSourceMetadataTable(dataset, stats.bounds) : ''}
 ${options.includeQualityEvents ? listSection('Quality events', [...eventCounts].map(([kind, count]) => `${kind}: ${count}`), 'No quality events detected with the default thresholds.') : ''}
 ${options.includeWarnings ? listSection('Import warnings', dataset.warnings, 'No parser warnings.') : ''}
-${options.includeOperationHistory ? listSection('Transform history', operations.map((operation) => `${formatDate(operation.createdAt)} — ${operation.summary}`), 'No transforms recorded in this session.') : ''}
+${options.includeOperationHistory ? listSection('Transform history', operations.map(describeOperation), 'No transforms recorded in this session.') : ''}
 ${options.includeBookmarks ? listSection('Bookmarks', bookmarks.map((bookmark) => `${bookmark.label} — point ${bookmark.pointIndex ?? 'n/a'}${bookmark.note ? ` — ${bookmark.note}` : ''}`), 'No bookmarks.') : ''}
 </section>`
+}
+
+function platformLabel(dataset: Dataset): string {
+  if (!dataset.platform || !isPlatformId(dataset.platform)) return 'Not set'
+  return `${PLATFORMS[dataset.platform].label}${dataset.platformSource === 'auto' ? ' (auto-detected)' : ''}`
+}
+
+/**
+ * One transform-history line: when, what, and every parameter it ran with —
+ * tiered parameters labelled with their preset (`Moderate ≈ 15 s`, or
+ * `Custom 7 s ≈ Moderate` for a typed value), so a reader can tell a default
+ * from a deliberate choice.
+ */
+function describeOperation(operation: OperationRecord): string {
+  const tiers = operation.paramTiers ?? {}
+  const params = operation.params && typeof operation.params === 'object' ? Object.entries(operation.params as Record<string, unknown>) : []
+  const parts = params
+    .filter(([, value]) => value !== undefined)
+    .map(([key, value]) => `${key} = ${typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean' ? String(value) : JSON.stringify(value)}${tiers[key] ? ` (${tiers[key]})` : ''}`)
+  return `${formatDate(operation.createdAt)} — ${operation.summary}${parts.length > 0 ? ` [${parts.join('; ')}]` : ''}`
 }
 
 function buildSourceMetadataTable(dataset: Dataset, bounds: ReturnType<typeof computeStats>['bounds']): string {

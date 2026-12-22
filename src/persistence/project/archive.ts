@@ -1,3 +1,5 @@
+import { isPlatformId } from '../../core/platform/platforms'
+import { TRACK_HEALTH_CHECK_IDS } from '../../core/quality/trackHealthTypes'
 import { isValidLat, isValidLon, type Dataset, type TrackPoint } from '../../core/model'
 import { fingerprintDataset } from '../../core/recipes/hash'
 import type { OperationRecord, Recipe } from '../../core/recipes/model'
@@ -15,6 +17,7 @@ import {
   type ProjectManifest,
 } from './manifest'
 import { errorMessage } from '../../core/errors'
+import { logger } from '../../core/logger'
 
 export interface ProjectDatasetHistory {
   past: Dataset[]
@@ -366,7 +369,7 @@ function diffValue(base: unknown, output: unknown, path: string[]): Array<{ path
     const patches: Array<{ path: string[]; value?: unknown; delete?: true }> = []
     for (const key of new Set([...Object.keys(base), ...Object.keys(output)])) {
       if (!(key in output)) patches.push({ path: [...path, key], delete: true })
-      else patches.push(...diffValue(base[key], output[key], [...path, key]))
+      else for (const patch of diffValue(base[key], output[key], [...path, key])) patches.push(patch)
     }
     return patches
   }
@@ -384,24 +387,37 @@ function materializePersistedArchive(value: Record<string, unknown>): ProjectArc
     if (isUnsafeObjectKey(datasetId)) throw new Error('History references an unsafe dataset id')
     const current = datasets.find((dataset) => dataset.id === datasetId)
     if (!current) throw new Error(`History references missing dataset ${datasetId}`)
-    const past: Dataset[] = stored.checkpoint ? [stored.checkpoint] : []
-    let pastBase = stored.checkpoint
-    for (const delta of stored.past) {
-      if (!pastBase) throw new Error(`History ${datasetId} has past deltas without a checkpoint`)
-      pastBase = replayDelta(pastBase, delta, datasetId)
-      past.push(pastBase)
+    // Undo history is rebuilt by re-running recorded operations. When an
+    // operation has since been fixed or re-versioned, its recorded output can no
+    // longer be reproduced; the track itself is stored as a full snapshot and
+    // still opens, so only that dataset's undo history is given up — loudly —
+    // rather than refusing the whole project.
+    try {
+      const past: Dataset[] = stored.checkpoint ? [stored.checkpoint] : []
+      let pastBase = stored.checkpoint
+      for (const delta of stored.past) {
+        if (!pastBase) throw new Error(`History ${datasetId} has past deltas without a checkpoint`)
+        pastBase = replayDelta(pastBase, delta, datasetId)
+        past.push(pastBase)
+      }
+      const future: Dataset[] = []
+      let futureBase = current
+      for (const delta of stored.future) {
+        futureBase = replayDelta(futureBase, delta, datasetId)
+        future.push(futureBase)
+      }
+      histories[datasetId] = { past, future }
+    } catch (error) {
+      if (!(error instanceof ObsoleteHistoryError)) throw error
+      logger.warn('project', `Undo history for ${current.name} could not be rebuilt and was cleared: ${errorMessage(error)}`)
+      histories[datasetId] = { past: [], future: [] }
     }
-    const future: Dataset[] = []
-    let futureBase = current
-    for (const delta of stored.future) {
-      futureBase = replayDelta(futureBase, delta, datasetId)
-      future.push(futureBase)
-    }
-    histories[datasetId] = { past, future }
   }
   const archive = { ...value, schemaVersion: 2, datasets, histories } as ProjectArchive
   return validateProjectArchive(archive)
 }
+
+class ObsoleteHistoryError extends Error {}
 
 function replayDelta(base: Dataset, delta: PersistedDelta, datasetId: string): Dataset {
   const actualBaseHash = fingerprintDataset(base)
@@ -412,6 +428,9 @@ function replayDelta(base: Dataset, delta: PersistedDelta, datasetId: string): D
     if (!operation) throw new Error(`History ${datasetId} operation delta is missing its operation record`)
     const definition = getOperation(operation.operationId)
     if (!definition) throw new Error(`History ${datasetId} cannot replay unknown operation ${operation.operationId}`)
+    if (operation.operationVersion < definition.version) {
+      throw new ObsoleteHistoryError(`History ${datasetId} operation version mismatch for ${operation.operationId}`)
+    }
     if (definition.version !== operation.operationVersion) throw new Error(`History ${datasetId} operation version mismatch for ${operation.operationId}`)
     const params = definition.validateParams(operation.params)
     output = definition.execute({ dataset: base, params, scope: operation.scope }).dataset
@@ -427,10 +446,13 @@ function replayDelta(base: Dataset, delta: PersistedDelta, datasetId: string): D
   return output
 }
 
+/** Dataset labels a history step may change without touching the data (validated again after patching). */
+const PATCHABLE_LABELS: readonly string[] = ['platform', 'platformSource', 'healthOverrides']
+
 function applyPatches(base: Dataset, patches: PersistedDelta['patches'], datasetId: string): Dataset {
   const output = structuredClone(base) as unknown as Record<string, unknown>
   for (const patch of patches ?? []) {
-    if (!Array.isArray(patch.path) || patch.path.length === 0 || patch.path[0] !== 'points' && patch.path[0] !== 'name' && patch.path[0] !== 'channels' && patch.path[0] !== 'warnings' && patch.path[0] !== 'metadata') {
+    if (!Array.isArray(patch.path) || patch.path.length === 0 || patch.path[0] !== 'points' && patch.path[0] !== 'name' && patch.path[0] !== 'channels' && patch.path[0] !== 'warnings' && patch.path[0] !== 'metadata' && !PATCHABLE_LABELS.includes(patch.path[0] ?? '')) {
       throw new Error(`History ${datasetId} contains an invalid patch path`)
     }
     let target: Record<string, unknown> | unknown[] = output
@@ -473,7 +495,7 @@ function validatePersistedArchive(value: unknown): asserts value is Record<strin
 function validatePersistedDelta(value: unknown, datasetId: string): asserts value is PersistedDelta {
   if (!isRecord(value) || value.schemaVersion !== 1 || typeof value.baseHash !== 'string' || typeof value.outputHash !== 'string') throw new Error(`History ${datasetId} delta is malformed`)
   if (value.kind === 'operation') {
-    if (!isRecord(value.operation) || typeof value.operation.operationId !== 'string' || !Number.isSafeInteger(value.operation.operationVersion)) throw new Error(`History ${datasetId} operation delta is malformed`)
+    if (!isRecord(value.operation) || typeof value.operation.operationId !== 'string' || !Number.isSafeInteger(value.operation.operationVersion) || (value.operation.operationVersion as number) < 1) throw new Error(`History ${datasetId} operation delta is malformed`)
   } else if (value.kind === 'patch') {
     if (!Array.isArray(value.patches) || value.patches.length > MAX_PATCHES_PER_DELTA) throw new Error(`History ${datasetId} patch delta is malformed`)
     for (const patch of value.patches) {
@@ -513,6 +535,13 @@ function validateDataset(value: unknown): asserts value is Dataset {
       if (isUnsafeObjectKey(reason)) throw new Error(`Dataset ${value.id} droppedCounts key is unsafe`)
       requireFinite(count, `Dataset ${value.id} droppedCounts.${reason}`)
       if (count < 0) throw new Error(`Dataset ${value.id} droppedCounts.${reason} must not be negative`)
+    }
+  }
+  if (value.platform !== undefined && !isPlatformId(value.platform)) throw new Error(`Dataset ${value.id} platform is not a known platform`)
+  if (value.platformSource !== undefined && value.platformSource !== 'auto' && value.platformSource !== 'user') throw new Error(`Dataset ${value.id} platformSource must be auto or user`)
+  if (value.healthOverrides !== undefined) {
+    if (!Array.isArray(value.healthOverrides) || !value.healthOverrides.every((id) => typeof id === 'string' && (TRACK_HEALTH_CHECK_IDS as readonly string[]).includes(id))) {
+      throw new Error(`Dataset ${value.id} healthOverrides must list known Track Health check ids`)
     }
   }
   for (const point of value.points) validatePoint(point, value.id)

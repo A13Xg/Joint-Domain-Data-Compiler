@@ -18,10 +18,7 @@ export function attachComputeWorker(scope: WorkerScopeLike): ComputeWorkerRuntim
   const host = new ComputeTaskHost()
   // PRODUCTION_COMPUTE_TASKS is a heterogeneous union; without this widening
   // `register` binds its generics to the first member and rejects the rest
-  // (TS2345). no-unnecessary-type-assertion reports it as redundant because it
-  // only considers that first member, so the rule is silenced here rather than
-  // repo-wide.
-  // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-assertion
+  // (TS2345).
   for (const task of PRODUCTION_COMPUTE_TASKS) host.register(task as ComputeTaskDefinition)
 
   const listener = (event: MessageEvent<ComputeInboundMessage>) => {

@@ -1,5 +1,5 @@
 import { haversineMeters, type TrackPoint } from '../model'
-import { derivePointSpeeds } from './movementWindow'
+import { characteristicSpeedMps, medianSampleIntervalMs } from './cadence'
 
 export type OutlierChannel = 'position' | 'elevation' | 'speed'
 
@@ -19,6 +19,8 @@ export interface OutlierConfig {
    * directions. Restricting the channels here scores the subset directly.
    */
   channels?: readonly OutlierChannel[]
+  /** Peel-and-rescore pass cap; 1 reproduces a single-pass scan. Defaults to `DEFAULT_OUTLIER_MAX_PASSES`. */
+  maxPasses?: number
 }
 
 export interface OutlierResult {
@@ -26,6 +28,15 @@ export interface OutlierResult {
   scoreByIndex: Map<number, number>
   /** Which channel produced the point's score, for drill-down labels. */
   channelByIndex: Map<number, OutlierChannel>
+  /**
+   * Every channel that exceeded the threshold for the point. A repair refits
+   * only these: an elevation spike gets a new elevation, not a new position.
+   */
+  channelsByIndex: Map<number, OutlierChannel[]>
+  /** Detection passes run (1 = nothing needed peeling). */
+  passes: number
+  /** The pass cap was reached with points still over the threshold; those are all flagged. */
+  capped: boolean
 }
 
 export const ALL_OUTLIER_CHANNELS: readonly OutlierChannel[] = ['position', 'elevation', 'speed']
@@ -153,16 +164,268 @@ function quantizationStep(values: readonly number[]): number {
   return median(gaps.sort((left, right) => left - right))
 }
 
+/** Default cap on peel-and-rescore passes. A burst of k bad samples needs at most k passes. */
+export const DEFAULT_OUTLIER_MAX_PASSES = 25
+
+
+interface PointResiduals { position: number; elevation?: number; speed?: number }
+interface ChannelScales { position: number; elevation: number; speed: number }
+
+function recordedSpeed(point: TrackPoint): number | undefined {
+  const value = point.ext?.ground_speed_mps ?? point.ext?.speed_mps
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined
+}
+
+function hasUsableCoordinates(point: TrackPoint): boolean {
+  return Number.isFinite(point.lat) && Number.isFinite(point.lon) && Math.abs(point.lat) <= 90 && Math.abs(point.lon) <= 180
+}
+
+/** Shortest signed longitude difference, so window medians are taken across the antimeridian rather than through 0°. */
+function lonDelta(from: number, to: number): number {
+  return ((to - from + 540) % 360) - 180
+}
+
+/**
+ * Departure of `value` from what its two window medians predict, robust to a
+ * level shift.
+ *
+ * The midpoint of the medians is the prediction for a ramp. At a *step* — an
+ * altimeter re-datum, a speed change between two steady legs — the points on
+ * either edge sit on one side's level and half a step from the midpoint, so
+ * the plain midpoint test convicts them; deleting them only moves the edge one
+ * sample along, and the next scan convicts the new edge. That was the
+ * drop → re-scan → drop walk. A value matching either side is consistent with
+ * a step, so the residual is the smallest of the three departures, and a value
+ * outside both sides keeps its full distance from the nearer one.
+ */
+function sidedResidual(value: number, back: number, forward: number, predicted = (back + forward) / 2): number {
+  const low = Math.min(back, forward)
+  const high = Math.max(back, forward)
+  if (value > high) return value - high
+  if (value < low) return value - low
+  const candidates = [value - predicted, value - back, value - forward]
+  return candidates.reduce((best, item) => (Math.abs(item) < Math.abs(best) ? item : best))
+}
+
+/**
+ * Where between its two window medians a point should sit, in time: 0.5 on an
+ * evenly sampled track, skewed when one side spans a hole. Index windows
+ * either side of a dropped block cover very different time spans, so on a
+ * climb the plain midpoint was biased toward the long side and the points
+ * next to the hole were convicted on the next scan; a removal then moved the
+ * hole one sample and the scan after convicted the next pair.
+ */
+function timeFraction(point: TrackPoint, backward: readonly TrackPoint[], forward: readonly TrackPoint[]): number {
+  if (point.time === undefined) return 0.5
+  const backTime = definedMedian(backward.map((item) => item.time))
+  const fwdTime = definedMedian(forward.map((item) => item.time))
+  if (backTime === undefined || fwdTime === undefined || fwdTime <= backTime) return 0.5
+  return Math.min(1, Math.max(0, (point.time - backTime) / (fwdTime - backTime)))
+}
+
+function definedMedian(values: readonly (number | undefined)[]): number | undefined {
+  return medianOf(values.filter((value): value is number => value !== undefined && Number.isFinite(value)))
+}
+
+/**
+ * Mutable view of the track the detector iterates on. `points` starts as the
+ * input; a point set aside is replaced by its neighbours' prediction, which is
+ * what a reconstruction would write there — so later passes judge the
+ * neighbours against the track as it will look after the repair, without the
+ * window-stretching a removal would cause (stretching made legitimate climbs
+ * and turns look worse with every pass and eroded them away).
+ */
+class DetectorState {
+  readonly points: TrackPoint[]
+  /** legs[k]: ground speed from seq[k-1] to seq[k]. */
+  readonly legs: (number | undefined)[]
+  /** legResidual[k]: legs[k] against the median legs either side of it. */
+  readonly legResidual: (number | undefined)[]
+  readonly recordedResidual: (number | undefined)[]
+  readonly seq: readonly number[]
+  readonly window: number
+
+  constructor(source: readonly TrackPoint[], seq: readonly number[], window: number) {
+    this.seq = seq
+    this.window = window
+    this.points = [...source]
+    this.legs = new Array<number | undefined>(seq.length)
+    this.legResidual = new Array<number | undefined>(seq.length)
+    this.recordedResidual = new Array<number | undefined>(seq.length)
+    this.refreshLegs(0, seq.length - 1)
+    this.refreshSpeedResiduals(0, seq.length - 1)
+  }
+
+  at(k: number): TrackPoint { return this.points[this.seq[k]!]! }
+
+  refreshLegs(from: number, to: number): void {
+    for (let k = Math.max(1, from); k <= Math.min(this.seq.length - 1, to); k++) {
+      const a = this.at(k - 1)
+      const b = this.at(k)
+      this.legs[k] = a.time === undefined || b.time === undefined || b.time <= a.time
+        ? undefined
+        : haversineMeters(a.lat, a.lon, b.lat, b.lon) * 1000 / (b.time - a.time)
+    }
+  }
+
+  refreshSpeedResiduals(from: number, to: number): void {
+    const last = this.seq.length - 1
+    for (let k = Math.max(0, from); k <= Math.min(last, to); k++) {
+      const lo = Math.max(0, k - this.window)
+      const hi = Math.min(last, k + this.window)
+      const leg = this.legs[k]
+      const back = definedMedian(this.legs.slice(lo, k))
+      const fwd = definedMedian(this.legs.slice(k + 1, hi + 1))
+      this.legResidual[k] = leg === undefined
+        ? undefined
+        : back !== undefined && fwd !== undefined ? sidedResidual(leg, back, fwd) : leg - (back ?? fwd ?? leg)
+      const recorded = recordedSpeed(this.at(k))
+      if (recorded === undefined) { this.recordedResidual[k] = undefined; continue }
+      const backRec = definedMedian(this.seq.slice(lo, k).map((index) => recordedSpeed(this.points[index]!)))
+      const fwdRec = definedMedian(this.seq.slice(k + 1, hi + 1).map((index) => recordedSpeed(this.points[index]!)))
+      this.recordedResidual[k] = backRec !== undefined && fwdRec !== undefined ? sidedResidual(recorded, backRec, fwdRec) : undefined
+    }
+  }
+
+  /**
+   * Speed residual charged to the point at `k`.
+   *
+   * A recorded speed channel is judged on its own values. A derived speed lives
+   * on the *legs* either side of the point, and a displaced sample X between
+   * good A and D spoils both A→X and X→D. Charging a point only the smaller of
+   * its two leg residuals convicts X (both legs bad) and acquits A and D (one
+   * good leg each); the backward difference this replaced charged X→D to D, so
+   * D was flagged with X, and dropping both left a hole the next scan flagged.
+   */
+  speedResidual(k: number): number | undefined {
+    const recorded = this.recordedResidual[k]
+    if (recorded !== undefined) return recorded
+    const into = this.legResidual[k]
+    const out = k + 1 < this.seq.length ? this.legResidual[k + 1] : undefined
+    if (into !== undefined && out !== undefined) return Math.abs(into) < Math.abs(out) ? into : out
+    return into ?? out
+  }
+
+  /** Backward/forward window members of position `k` (shrinking at the ends of the track). */
+  windows(k: number): { backward: TrackPoint[]; forward: TrackPoint[] } {
+    const lo = Math.max(0, k - this.window)
+    const hi = Math.min(this.seq.length - 1, k + this.window)
+    const backward: TrackPoint[] = []
+    const forward: TrackPoint[] = []
+    for (let j = lo; j < k; j++) backward.push(this.at(j))
+    for (let j = k + 1; j <= hi; j++) forward.push(this.at(j))
+    return { backward, forward }
+  }
+
+  /** Neighbour prediction for position `k`: the midpoint of the window medians (or an end extrapolation). */
+  predict(k: number): TrackPoint {
+    const point = this.at(k)
+    const { backward, forward } = this.windows(k)
+    if (backward.length > 0 && forward.length > 0) {
+      const f = timeFraction(point, backward, forward)
+      const backLat = medianOf(backward.map((item) => item.lat))!
+      const fwdLat = medianOf(forward.map((item) => item.lat))!
+      const backLon = medianOf(backward.map((item) => lonDelta(point.lon, item.lon)))!
+      const fwdLon = medianOf(forward.map((item) => lonDelta(point.lon, item.lon)))!
+      const lon = point.lon + backLon + (fwdLon - backLon) * f
+      const backEle = definedMedian(backward.map((item) => item.ele))
+      const fwdEle = definedMedian(forward.map((item) => item.ele))
+      return {
+        ...point,
+        lat: backLat + (fwdLat - backLat) * f,
+        lon: ((lon + 540) % 360) - 180,
+        ele: backEle !== undefined && fwdEle !== undefined ? backEle + (fwdEle - backEle) * f : point.ele,
+      }
+    }
+    const near = forward.length > 0 ? forward : [...backward].reverse()
+    return near[0] ? { ...point, lat: near[0].lat, lon: near[0].lon, ele: near[0].ele ?? point.ele } : point
+  }
+
+  /**
+   * Residuals for the point at sequence position `k`.
+   *
+   * Interior points use the backward/forward window medians, shrinking at the
+   * ends of the track rather than skipping them. The two end points have no
+   * second side, so they are compared against a straight-line extrapolation from
+   * up to three nearest neighbours — previously the first and last `window`
+   * samples were never scored at all, and a spike there could never be repaired
+   * while its good neighbour was re-flagged on every scan.
+   */
+  residuals(k: number): PointResiduals | null {
+    const point = this.at(k)
+    const { backward, forward } = this.windows(k)
+    if (backward.length > 0 && forward.length > 0) {
+      const backLat = medianOf(backward.map((item) => item.lat))!
+      const backLon = point.lon + medianOf(backward.map((item) => lonDelta(point.lon, item.lon)))!
+      const fwdLat = medianOf(forward.map((item) => item.lat))!
+      const fwdLon = point.lon + medianOf(forward.map((item) => lonDelta(point.lon, item.lon)))!
+      const toBackward = haversineMeters(point.lat, point.lon, backLat, backLon)
+      const toForward = haversineMeters(point.lat, point.lon, fwdLat, fwdLon)
+      const chord = haversineMeters(backLat, backLon, fwdLat, fwdLon)
+      const backEle = definedMedian(backward.map((item) => item.ele))
+      const fwdEle = definedMedian(forward.map((item) => item.ele))
+      const fraction = timeFraction(point, backward, forward)
+      return {
+        // Excess path length over the direct chord: zero on the chord, growing with off-track offset.
+        position: Math.max(0, (toBackward + toForward - chord) / 2),
+        elevation: point.ele !== undefined && backEle !== undefined && fwdEle !== undefined
+          ? sidedResidual(point.ele, backEle, fwdEle, backEle + (fwdEle - backEle) * fraction)
+          : undefined,
+        speed: this.speedResidual(k),
+      }
+    }
+
+    const near = forward.length > 0 ? forward : [...backward].reverse()
+    if (near.length < 2) return null
+    // Three neighbouring samples allow a curved trend at either endpoint.
+    // Linear extrapolation alone mistakes a smooth turn for a displaced point.
+    // Use actual time spacing when it is well-conditioned; a degenerate or
+    // very uneven time grid cannot support an honest endpoint prediction.
+    const neighbours = near.slice(0, 3)
+    const timed = point.time !== undefined && Number.isFinite(point.time)
+      && neighbours.every((item) => item.time !== undefined && Number.isFinite(item.time))
+    const offsets = timed
+      ? neighbours.map((item) => item.time! - point.time!)
+      : neighbours.map((_, index) => index + 1)
+    if (offsets.some((offset) => offset === 0) || new Set(offsets).size !== offsets.length) return null
+    const weights = offsets.map((_, i) => offsets.reduce((weight, other, j) =>
+      i === j ? weight : weight * (-other / (offsets[i]! - other)), 1))
+    if (weights.some((weight) => !Number.isFinite(weight) || Math.abs(weight) > 20)) return null
+    const noise = Math.sqrt(1 + weights.reduce((sum, weight) => sum + weight * weight, 0))
+    const a = neighbours[0]!
+    const weighted = (value: (item: TrackPoint) => number) =>
+      neighbours.reduce((sum, item, index) => sum + value(item) * weights[index]!, 0)
+    const predictedLat = weighted((item) => item.lat)
+    const predictedLon = a.lon + weighted((item) => lonDelta(a.lon, item.lon))
+    const hasElevation = point.ele !== undefined && Number.isFinite(point.ele)
+      && neighbours.every((item) => item.ele !== undefined && Number.isFinite(item.ele))
+    return {
+      position: haversineMeters(point.lat, point.lon, predictedLat, predictedLon) / noise,
+      elevation: hasElevation ? (point.ele! - weighted((item) => item.ele!)) / noise : undefined,
+      speed: this.speedResidual(k),
+    }
+  }
+}
+
 /**
  * Flags points that break their local trend in position, elevation, or ground speed.
  *
  * Each channel's residual is the point's departure from what its neighbours predict — for
  * position, the offset from the chord joining the backward and forward window medians; for
- * elevation and speed, the gap from the midpoint of those two window medians. A steady climb, a
- * constant-rate acceleration, or a smooth turn all predict their own midpoint, so they produce
- * near-zero residuals and are not outliers. Residuals are then normalised by a robust
- * (MAD-derived) scale for that channel and compared against a z-score threshold; a point is
- * flagged when any single channel exceeds it.
+ * elevation, the gap from the midpoint of those two window medians; for derived speed, the
+ * smaller of its two adjacent legs' departures. A steady climb, a constant-rate acceleration,
+ * or a smooth turn all predict their own midpoint, so they produce near-zero residuals and are
+ * not outliers. Residuals are normalised by a robust (MAD-derived) scale per channel and
+ * compared against a z-score threshold; a point is flagged when any single channel exceeds it.
+ *
+ * Detection iterates to a fixed point so one repair and one re-scan agree. Each pass takes the
+ * single worst point from every run of adjacent over-threshold points, replaces it with its
+ * neighbours' prediction (what a reconstruction would write there), and re-scores only the
+ * neighbourhood that changed. Clustered spikes mask each other inside a shared window, so a
+ * single pass used to report only the most obvious member; repairing it then revealed the next
+ * "at the same spot". The channel scales are fixed on the first pass, so the iteration can never
+ * tighten the test for the points that remain. A pass cap bounds the work; hitting it flags every
+ * point still over the threshold and sets `capped`.
  *
  * This is deliberately separate from detectQualityEvents' `elevation-spike` rule, which is a
  * single-sample reversal test over one channel feeding the map/chart event markers.
@@ -171,98 +434,134 @@ export function detectOutliers(points: readonly TrackPoint[], config: OutlierCon
   const flaggedIndices: number[] = []
   const scoreByIndex = new Map<number, number>()
   const channelByIndex = new Map<number, OutlierChannel>()
+  const channelsByIndex = new Map<number, OutlierChannel[]>()
+  const empty = (): OutlierResult => ({ flaggedIndices, scoreByIndex, channelByIndex, channelsByIndex, passes: 0, capped: false })
 
-  const window = Math.max(1, config.windowSize)
-  if (points.length < window * 2 + 1) return { flaggedIndices, scoreByIndex, channelByIndex }
+  const window = Math.max(1, Math.floor(config.windowSize))
+  if (points.length < window * 2 + 1) return empty()
+  const allowed = new Set<OutlierChannel>(config.channels ?? ALL_OUTLIER_CHANNELS)
+  const maxPasses = Math.max(1, Math.floor(config.maxPasses ?? DEFAULT_OUTLIER_MAX_PASSES))
 
-  const speeds = derivePointSpeeds(points)
-  const eligible: number[] = []
-  const positionResiduals: number[] = []
-  const elevationResiduals: (number | undefined)[] = []
-  const speedResiduals: (number | undefined)[] = []
+  // Points with unusable coordinates neither score nor serve as anyone's neighbour: a NaN in a
+  // window median poisons every point it touches. Drop invalid coordinates repairs them.
+  const seq: number[] = []
+  for (let index = 0; index < points.length; index++) if (hasUsableCoordinates(points[index]!)) seq.push(index)
+  if (seq.length < 3) return empty()
+  const state = new DetectorState(points, seq, window)
 
-  for (let index = window; index < points.length - window; index++) {
-    const point = points[index]
-    if (!point) continue
-    // A point already marked interpolated or notional is a synthesized fit,
-    // not a measurement — judging it against the same trend test used on raw
-    // samples would score the fit's own small residual (a spline is rarely
-    // pixel-perfect through its neighbours) as a fresh anomaly, which is how
-    // a repair ends up flagging points right next to the one it just fixed.
-    // It still contributes to its real neighbours' backward/forward window
-    // medians below; it just cannot be flagged itself.
-    if (isSynthesized(point)) continue
+  // A point already marked interpolated or notional is a synthesized fit, not a measurement —
+  // judging it would score the fit's own small residual as a fresh anomaly. It still serves as
+  // its real neighbours' window member; it just cannot be flagged itself.
+  const eligible = (k: number) => !isSynthesized(points[seq[k]!]!)
 
-    const backward = points.slice(index - window, index)
-    const forward = points.slice(index + 1, index + window + 1)
-
-    const backwardLat = medianOf(backward.map((item) => item.lat))
-    const backwardLon = medianOf(backward.map((item) => item.lon))
-    const forwardLat = medianOf(forward.map((item) => item.lat))
-    const forwardLon = medianOf(forward.map((item) => item.lon))
-    if (backwardLat === undefined || backwardLon === undefined || forwardLat === undefined || forwardLon === undefined) continue
-
-    // Excess path length over the direct chord: zero on the chord, growing with off-track offset.
-    const toBackward = haversineMeters(point.lat, point.lon, backwardLat, backwardLon)
-    const toForward = haversineMeters(point.lat, point.lon, forwardLat, forwardLon)
-    const chord = haversineMeters(backwardLat, backwardLon, forwardLat, forwardLon)
-
-    eligible.push(index)
-    positionResiduals.push(Math.max(0, (toBackward + toForward - chord) / 2))
-
-    const backwardEle = medianOf(backward.map((item) => item.ele).filter((value): value is number => value !== undefined))
-    const forwardEle = medianOf(forward.map((item) => item.ele).filter((value): value is number => value !== undefined))
-    elevationResiduals.push(
-      point.ele !== undefined && backwardEle !== undefined && forwardEle !== undefined
-        ? point.ele - (backwardEle + forwardEle) / 2
-        : undefined,
-    )
-
-    const speed = speeds[index]
-    const backwardSpeed = medianOf(speeds.slice(index - window, index).filter((value): value is number => value !== undefined))
-    const forwardSpeed = medianOf(speeds.slice(index + 1, index + window + 1).filter((value): value is number => value !== undefined))
-    speedResiduals.push(
-      speed !== undefined && backwardSpeed !== undefined && forwardSpeed !== undefined
-        ? speed - (backwardSpeed + forwardSpeed) / 2
-        : undefined,
-    )
+  const residualByPosition = new Map<number, PointResiduals>()
+  for (let k = 0; k < seq.length; k++) {
+    if (!eligible(k)) continue
+    const residuals = state.residuals(k)
+    if (residuals) residualByPosition.set(k, residuals)
+  }
+  const all = [...residualByPosition.values()]
+  const elevationValues = points.map((point) => point.ele).filter((value): value is number => value !== undefined)
+  const scales: ChannelScales = {
+    position: robustScale(all.map((item) => item.position), config.minPositionScaleMeters),
+    // Elevation arrives pre-quantized from the instrument, so its floor also comes from the data.
+    elevation: Math.max(
+      robustScale(all.map((item) => item.elevation).filter((value): value is number => value !== undefined), config.minElevationScaleMeters),
+      quantizationStep(elevationValues),
+    ),
+    // Scale from the raw per-leg residuals, not the per-point minimum: taking the smaller of two
+    // legs suppresses exactly the scatter MAD measures, which collapsed the scale to its floor.
+    speed: robustScale([
+      ...state.legResidual.filter((value): value is number => value !== undefined),
+      ...state.recordedResidual.filter((value): value is number => value !== undefined),
+    ], config.minSpeedScaleMps),
   }
 
-  const allowed = new Set<OutlierChannel>(config.channels ?? ALL_OUTLIER_CHANNELS)
-  const defined = (values: readonly (number | undefined)[]) => values.filter((value): value is number => value !== undefined)
-  const positionScale = robustScale(positionResiduals, config.minPositionScaleMeters)
-  // Elevation is the one channel that arrives pre-quantized from the instrument,
-  // so its floor comes from the data rather than from the config alone. Position
-  // (full-precision decimal degrees) and speed (derived) have no such step.
-  const elevationValues = points.map((point) => point.ele).filter((value): value is number => value !== undefined)
-  const elevationScale = Math.max(
-    robustScale(defined(elevationResiduals), config.minElevationScaleMeters),
-    quantizationStep(elevationValues),
-  )
-  const speedScale = robustScale(defined(speedResiduals), config.minSpeedScaleMps)
-
-  for (let slot = 0; slot < eligible.length; slot++) {
-    const index = eligible[slot]
-    if (index === undefined) continue
-
+  const score = new Map<number, number>()
+  const scoreAt = (k: number, residuals: PointResiduals) => {
+    const index = seq[k]!
     const scores: [OutlierChannel, number][] = []
-    if (allowed.has('position')) scores.push(['position', Math.abs(positionResiduals[slot] ?? 0) / positionScale])
-    const elevationResidual = elevationResiduals[slot]
-    if (allowed.has('elevation') && elevationResidual !== undefined) scores.push(['elevation', Math.abs(elevationResidual) / elevationScale])
-    const speedResidual = speedResiduals[slot]
-    if (allowed.has('speed') && speedResidual !== undefined) scores.push(['speed', Math.abs(speedResidual) / speedScale])
-
+    if (allowed.has('position')) scores.push(['position', Math.abs(residuals.position) / scales.position])
+    if (allowed.has('elevation') && residuals.elevation !== undefined) scores.push(['elevation', Math.abs(residuals.elevation) / scales.elevation])
+    if (allowed.has('speed') && residuals.speed !== undefined) scores.push(['speed', Math.abs(residuals.speed) / scales.speed])
     let channel: OutlierChannel = scores[0]?.[0] ?? 'position'
     let best = 0
-    for (const [name, score] of scores) {
-      if (score > best) { best = score; channel = name }
-    }
-
+    for (const [name, value] of scores) if (value > best) { best = value; channel = name }
+    score.set(k, best)
     scoreByIndex.set(index, best)
     channelByIndex.set(index, channel)
-    // Any single channel breaking its local trend is enough to flag the point.
-    if (best > config.scoreThreshold) flaggedIndices.push(index)
+    channelsByIndex.set(index, scores.filter(([, value]) => value > config.scoreThreshold).map(([name]) => name))
+  }
+  for (const [k, residuals] of residualByPosition) scoreAt(k, residuals)
+
+  const setAside = new Set<number>()
+  let passes = 0
+  let capped = false
+  for (;;) {
+    passes++
+    const over = [...score.keys()].filter((k) => !setAside.has(k) && score.get(k)! > config.scoreThreshold).sort((a, b) => a - b)
+    if (over.length === 0) break
+    if (passes >= maxPasses) {
+      // Out of passes: report everything still over the line rather than pretend it converged.
+      for (const k of over) setAside.add(k)
+      capped = true
+      break
+    }
+
+    // Worst point of each run of adjacent over-threshold points.
+    const worst: number[] = []
+    let runBest = -1
+    for (let i = 0; i < over.length; i++) {
+      const k = over[i]!
+      if (runBest < 0 || score.get(k)! > score.get(runBest)!) runBest = k
+      const next = over[i + 1]
+      if (next === undefined || next !== k + 1) { worst.push(runBest); runBest = -1 }
+    }
+
+    for (const k of worst) {
+      setAside.add(k)
+      state.points[seq[k]!] = state.predict(k)
+    }
+    // Re-score the neighbourhood of every replaced point. A leg is shared by two points and a
+    // leg residual reaches `window` legs further, hence the margins.
+    const reach = window + 2
+    const dirty = new Set<number>()
+    for (const k of worst) {
+      state.refreshLegs(k, k + 1)
+      state.refreshSpeedResiduals(k - window - 1, k + window + 1)
+      for (let j = Math.max(0, k - reach); j <= Math.min(seq.length - 1, k + reach); j++) dirty.add(j)
+    }
+    for (const k of dirty) {
+      if (setAside.has(k) || !eligible(k)) continue
+      const residuals = state.residuals(k)
+      if (residuals) scoreAt(k, residuals)
+    }
   }
 
-  return { flaggedIndices, scoreByIndex, channelByIndex }
+  for (const index of [...setAside].map((k) => seq[k]!).sort((a, b) => a - b)) flaggedIndices.push(index)
+  return { flaggedIndices, scoreByIndex, channelByIndex, channelsByIndex, passes, capped }
+}
+
+/**
+ * The position-channel noise floor for a track, widened to cover a legitimate
+ * sustained turn at `turnRateDps`.
+ *
+ * One function for both the Track Health scan and the drop-outliers operation,
+ * so what the scan reports and what the repair acts on cannot disagree. The
+ * speed input is the track's p95 in-motion speed capped at the platform's
+ * ceiling — never its maximum, which a single spike sets (see
+ * `characteristicSpeedMps`).
+ */
+export function turnAwarePositionFloor(
+  points: readonly TrackPoint[],
+  baseFloorMeters: number,
+  turnRateDps: number,
+  windowSize: number,
+  speedCeilingMps = Number.POSITIVE_INFINITY,
+): number {
+  const intervalMs = medianSampleIntervalMs(points)
+  if (intervalMs === null) return baseFloorMeters
+  const speed = characteristicSpeedMps(points, speedCeilingMps)
+  if (speed === null || speed <= 0) return baseFloorMeters
+  return Math.max(baseFloorMeters, estimateTurnPositionFloorMeters(speed, turnRateDps, windowSize, intervalMs / 1000))
 }

@@ -23,6 +23,14 @@ export interface OperationRecord<TParams = unknown> {
   createdAt: number
   summary: string
   warnings: string[]
+  /**
+   * How each tiered parameter was chosen, for the report — e.g.
+   * `{ gapThresholdMs: 'Moderate ≈ 15 s' }` or `'Custom 7 s ≈ Moderate'`. Kept
+   * beside `params` rather than in them: params replay, labels only describe,
+   * and a label computed at report time could disagree with the cadence and
+   * platform the operation actually ran against.
+   */
+  paramTiers?: Record<string, string>
 }
 
 export interface Recipe {

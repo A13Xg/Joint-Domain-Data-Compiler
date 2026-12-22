@@ -4,6 +4,19 @@ This document captures strategic decisions, architectural trade-offs, and long-t
 
 ---
 
+## Maintenance priorities
+
+1. Add dedicated browser tests for platform selection, quality-check override/restore and invalid preset
+   entry; recapture guide screenshots only after those flows stabilize.
+2. Benchmark import, scan, transform, redraw and archive restore at 100k, 500k and 1M points. Record
+   peak memory, elapsed time and responsiveness rather than relying on subjective speed.
+3. Develop explicit operation-version migrators where replay semantics can be preserved. Archive
+   snapshots must remain verifiable; never use a history fallback to conceal corrupt data.
+4. Run Chromium smoke and packaged desktop checks across supported OSes before each release. Treat
+   missing XML/C# tooling as incomplete validation rather than equivalent to a passing assertion.
+
+---
+
 ## Design Philosophy
 
 ### Single-User, Not Multi-User (for now)

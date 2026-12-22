@@ -103,7 +103,8 @@ npm run dev:desktop
 ### Running Tests
 
 ```bash
-# Full test suite (110 harnesses)
+# Full test suite (111 harnesses)
+# Focused regression: npm test -- outliers project-archive platform-maintenance
 npm test
 
 # Linting

@@ -189,6 +189,7 @@ const VALID_OPERATION_PARAMS: Record<string, unknown[]> = {
   'sort-by-time': [undefined, {}],
   'swap-lat-lon': [undefined, {}],
   'drop-invalid': [undefined, {}],
+  'drop-untimed': [undefined, {}],
   'dejitter-timestamps': [
     { duplicatePolicy: 'nudge', epsilonMs: 1 },
     { duplicatePolicy: 'drop', epsilonMs: 0.5 },
@@ -240,6 +241,7 @@ const TOLERATED_BY_OPERATION: Record<string, string[]> = {
   'sort-by-time': ['undefined', 'empty object'],
   'swap-lat-lon': ['undefined', 'empty object'],
   'drop-invalid': ['undefined', 'empty object'],
+  'drop-untimed': ['undefined', 'empty object'],
   'dejitter-timestamps': [],
   'clip-time-range': [],
   'drop-outliers': [],
@@ -284,6 +286,7 @@ const VALID_TASK_PAYLOADS: Record<string, unknown[]> = {
   'track-health-scan': [
     { points: [{ lat: 1, lon: 2 }], sourceFormat: 'gpx', warnings: [], datasetId: 'ds-1' },
     { points: [{ lat: 1, lon: 2, ele: 10, time: 0 }], sourceFormat: 'csv', warnings: ['a warning'], datasetId: 'ds-2' },
+    { points: [{ lat: 1, lon: 2, time: 0 }], sourceFormat: 'p5', warnings: [], datasetId: 'ds-3' },
   ],
 }
 

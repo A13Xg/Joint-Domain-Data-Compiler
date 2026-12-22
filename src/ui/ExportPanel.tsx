@@ -84,7 +84,7 @@ export function ExportPanel({ dataset }: { dataset: Dataset }) {
   // renderer thread. Mirrors TransformPanel's runResample wiring.
   const downloadGpxViaWorker = async () => {
     try {
-      if (!computeClientRef.current) {
+      if (!computeClientRef.current || computeClientRef.current.isDisposed) {
         computeClientRef.current = new ComputeClient(createGpxExportWorker())
       }
       setGpxExportProgress('Starting GPX export worker')

@@ -227,6 +227,33 @@ footer { border-top: 1px solid var(--line); margin-top: 40px; padding-top: 20px;
     counts appear under <em>Dropped at import</em> on the Overview tab, and the reasons appear as
     warnings. A file that loaded with fewer points than you expected will say why.
   </div>
+
+  <h3 id="platform">What did I just load? — the import summary and platform</h3>
+  <p>After each file loads, a summary card appears in the bottom-right corner. It does not block
+  anything; carry on working and answer it when you are ready. It shows the track's <strong>start</strong>,
+  <strong>stop</strong> and <strong>elapsed</strong> time, the <strong>number of points</strong>, the median
+  sample interval (Δt), and how many points have no timestamp or bad coordinates.</p>
+  <p>It also asks <strong>what the track is</strong>: Person, Ground vehicle, Boat, Fast plane (fighter),
+  Slow plane (tanker / ISR), Helicopter, or Unconstrained. The app guesses from the track's own speed,
+  climb rate and height gained, and marks its guess with a violet glow and a wand
+  (<span aria-hidden="true">🪄</span>); hover the wand to see the evidence and how confident the guess is.
+  <strong>Confirm</strong> records your choice; <strong>Later</strong> keeps the guess. Importing several files
+  queues one card per file.</p>
+  <div class="tablewrap"><table class="wrap">
+    <thead><tr><th>Platform</th><th>What changes</th></tr></thead>
+    <tbody>
+      <tr><td>Person</td><td>Walking/running speeds, long stops allowed, no takeoff/landing grading, 30 s dropouts normal.</td></tr>
+      <tr><td>Ground vehicle</td><td>Road speeds up to 100 m/s, traffic stops allowed, tight turns, 15 s dropouts normal.</td></tr>
+      <tr><td>Boat</td><td>Up to 40 m/s, holds at anchor allowed, slow turns, near-zero vertical motion, 60 s dropouts normal.</td></tr>
+      <tr><td>Fast plane (fighter)</td><td>The historical defaults: 10 kt – Mach 2, takeoff/climb/landing graded, 5 s dropouts.</td></tr>
+      <tr><td>Slow plane (tanker / ISR)</td><td>Up to 300 m/s, gentle turns, long sorties, 10 s dropouts.</td></tr>
+      <tr><td>Helicopter</td><td>Hover allowed (no speed floor), very tight turns, low-level flight so no 1000 ft profile, 45 s dropouts from terrain masking.</td></tr>
+      <tr><td>Unconstrained</td><td>No physical assumptions: no speed envelope, no gap limit, straight-vector repairs.</td></tr>
+    </tbody>
+  </table></div>
+  <p>The platform sets the Track Health thresholds and every suggested transform value. Change it at any
+  time from the <strong>Platform</strong> select at the top of Track Health; it is saved with the project
+  and is not an undo step.</p>
 </section>
 
 <section id="mapping">
@@ -261,7 +288,8 @@ footer { border-top: 1px solid var(--line); margin-top: 40px; padding-top: 20px;
 <section id="overview">
   <h2>Overview &amp; Track Health</h2>
   <p class="lede">The first thing to look at after loading. Track Health scores the track out of 100
-  across seven checks; below it, the metrics and statistics describe what actually came in.</p>
+  against the thresholds of its <a href="#platform">platform</a>; below it, the metrics and statistics
+  describe what actually came in.</p>
 
   <figure>
     <img src="user-guide/03-overview.png" alt="The Overview tab showing a Track Health score of 100 with seven passing checks.">
@@ -271,12 +299,13 @@ footer { border-top: 1px solid var(--line); margin-top: 40px; padding-top: 20px;
   <div class="tablewrap"><table class="wrap">
     <thead><tr><th>Check</th><th>Weight</th><th>What it asks</th></tr></thead>
     <tbody>
-      <tr><td>Schema / Parse</td><td>Gate</td><td>Is the dataset structurally sound and are the coordinates valid? A failure here blocks the rest.</td></tr>
-      <tr><td>Altitude Profile</td><td>30</td><td>Does this look like a complete flight — a climb through 1000 ft, sustained time above it, and a descent back below before the track ends?</td></tr>
-      <tr><td>Speed Envelope</td><td>10</td><td>Does derived speed stay between 10 kt and Mach 2 while under way? The parked portion at the start of a file is ignored.</td></tr>
-      <tr><td>Time Order &amp; Span</td><td>20</td><td>Are timestamps non-decreasing, and is the total span plausible?</td></tr>
-      <tr><td>Outliers</td><td>20</td><td>Do more than 5% of samples break the local trend? Detection is turn-aware, so a sustained legitimate turn is not read as noise.</td></tr>
-      <tr><td>Stagnant</td><td>20</td><td>Is there a prolonged stationary segment in the middle of movement?</td></tr>
+      <tr><td>Schema / Parse</td><td>Gate</td><td>Is the dataset structurally sound and are the coordinates valid? Shows <em>live</em> counts of invalid and untimed points, then the import notes — which describe the original file and may already be fixed. A failure here blocks the rest.</td></tr>
+      <tr><td>Altitude Profile</td><td>30</td><td>Fixed-wing platforms only: does this look like a complete flight — a climb through 1000 ft, sustained time above it, and a descent back below before the track ends?</td></tr>
+      <tr><td>Speed Envelope</td><td>10</td><td>Does derived speed stay inside the platform's band (10 kt – Mach 2 for a fighter) while under way? The parked portion at the start of a file is ignored.</td></tr>
+      <tr><td>Time Order &amp; Span</td><td>20</td><td>Are timestamps non-decreasing, and is the total span plausible for the platform? Also warns about duplicate timestamps and untimed points, which block Fill gaps and reconstruction.</td></tr>
+      <tr><td>Outliers</td><td>20</td><td>Do more than 5% of samples break the local trend? Detection is turn-aware (at the platform's turn rate) and repeats until nothing new is found, so a repair and a re-scan agree.</td></tr>
+      <tr><td>Stagnant</td><td>20</td><td>Is there a stationary segment longer than the platform normally holds still?</td></tr>
+      <tr><td>Gaps / Continuity</td><td>10</td><td>Is more than 2% of the span lost in dropouts longer than the platform allows (or 3 × the track's own Δt, whichever is longer)? Listed once a platform is set.</td></tr>
       <tr><td>GPS Fix Quality</td><td>Informational</td><td>Reports degraded HDOP or low satellite count where the source carries them. Never affects the score.</td></tr>
     </tbody>
   </table></div>
@@ -288,7 +317,17 @@ footer { border-top: 1px solid var(--line); margin-top: 40px; padding-top: 20px;
   </figure>
 
   <p>Every flagged sample becomes a chip you can click to jump straight to that point on the Map or
-  Charts tab. Where a check can offer a fix, it does — see <a href="#repair">Repairing a track</a>.</p>
+  Charts tab. Where a check can offer a fix, it does: a <strong>… — fix in Transform →</strong> button
+  opens the Transform tab at the right operation with the suggested values already filled in and marked
+  with the wand. See <a href="#repair">Repairing a track</a>.</p>
+
+  <h3>Overriding a failed check</h3>
+  <p>Some failures are expected — a ferry flight that never lands inside the recording, a survey vehicle
+  that is meant to sit still. Press <strong>Override…</strong> on the failed check, tick the confirmation
+  box, and press <strong>Confirm override</strong>. The check stays visible with its findings, marked
+  <em>Overridden</em>, but is left out of the score exactly like an N/A check: the other checks keep their
+  weights and the score is re-normalised over them. <strong>Restore to score</strong> undoes it. Overrides
+  are saved with the project and listed in the HTML report.</p>
 
   <figure>
     <img src="user-guide/05-track-metrics.png" alt="The Track metrics panel showing elapsed time, distance, speed and altitude extremes, and point accounting.">
@@ -517,7 +556,8 @@ footer { border-top: 1px solid var(--line); margin-top: 40px; padding-top: 20px;
     <tbody>
       <tr><td>Sort by time</td><td>Reorders samples into ascending time.</td></tr>
       <tr><td>Swap lat/lon</td><td>Fixes a transposed import.</td></tr>
-      <tr><td>Drop invalid</td><td>Removes samples with unusable coordinates.</td></tr>
+      <tr><td>Drop invalid coordinates</td><td>Removes samples with missing or out-of-range coordinates. It does <em>not</em> remove samples that have no timestamp.</td></tr>
+      <tr><td>Drop untimed points</td><td>Removes samples with no timestamp — typically CSV rows whose time would not parse. Fill gaps, outlier reconstruction and fixed-rate resampling all need every sample timed.</td></tr>
       <tr><td>De-jitter timestamps</td><td>Cleans up equal or backward timestamps by nudging, dropping, or averaging them.</td></tr>
       <tr><td>Clip to time window</td><td>Keeps only samples inside a start/end window, with an explicit policy for untimed points.</td></tr>
       <tr><td>Drop outliers</td><td>Finds samples breaking the local trend and, by default, refits them from their neighbours rather than deleting them. See <a href="#repair">below</a>.</td></tr>
@@ -534,11 +574,40 @@ footer { border-top: 1px solid var(--line); margin-top: 40px; padding-top: 20px;
     </tbody>
   </table></div>
 
+  <h3>Presets, the wand, and Custom values</h3>
+  <p>Every threshold is chosen from three progressive presets — for example <em>Strict ≈ 2.5 σ,
+  Moderate ≈ 3 σ, Relaxed ≈ 4 σ</em> or <em>Small / Medium / Large</em> — or <strong>Custom value…</strong>,
+  which lets you type your own (it is checked as you type and shows which preset it is closest to).
+  The presets are worked out for <em>this</em> track from its platform and its own sample interval, so
+  "Moderate" on a 10 Hz fighter and on a once-a-minute walker are both sensible.</p>
+  <p>The value the app recommends is marked <em>(suggested)</em>. While a suggested value — or one a fix
+  button filled in — is the one in use, the field glows violet and shows a wand; hover the wand to see why
+  it was suggested. Hover the <strong>?</strong> beside any field for what the number means, with
+  examples (σ, ε, α, θ, Δt, decimal places in metres). The HTML report records every parameter with its
+  preset, e.g. <code>Moderate ≈ 15 s</code> or <code>Custom 7 s ≈ Moderate</code>.</p>
+
+  <h3>Recommended repair order</h3>
+  <p>The checklist at the top of the tab shows the order repairs should run in, with a live status for
+  this track and a <strong>Go →</strong> button for each step that still needs doing:</p>
+  <ol class="steps">
+    <li><strong>Drop invalid coordinates</strong> and <strong>Drop untimed points</strong> — they poison every neighbour comparison and block time-based fits.</li>
+    <li><strong>Sort by time</strong>, then <strong>De-jitter timestamps</strong> — time must strictly increase.</li>
+    <li><strong>Repair outliers</strong> — before filling gaps, so a spike is never used to shape a fill.</li>
+    <li><strong>Fill gaps</strong> — before resampling, so the resampler does not draw straight lines across them.</li>
+    <li><strong>Derive kinematics</strong> last — no repair recomputes derived channels.</li>
+  </ol>
+  <p>If an operation needs something fixed first, its card says so with a button that goes there
+  (<em>Needs first: drop 12 untimed point(s)</em>). After an Apply, a banner names anything the change set
+  up next — for example, removing points opens gaps, so it offers <strong>Fill gaps →</strong> at exactly the
+  threshold Track Health uses. Filled points are flagged <code>interpolated</code> and never re-flagged as
+  outliers, so following these suggestions cannot loop.</p>
+
   <h3>Motion profiles</h3>
-  <p>Drop outliers and Fill gaps both take a motion profile — Aircraft, Ground vehicle, Marine, or
-  None — which sets ceilings on speed, vertical speed, and turn rate. Any reconstructed sample that
-  would violate those ceilings is rejected rather than written. Aircraft is the default; the default
-  is configurable in Settings.</p>
+  <p>Drop outliers and Fill gaps both take a motion profile — Person, Ground vehicle, Marine, Fast
+  aircraft, Slow aircraft, Helicopter, or None (vector-only) — which sets ceilings on speed, vertical
+  speed, turn rate (θ) and acceleration. Any reconstructed sample that would violate those ceilings is
+  rejected rather than written. The picker starts on the dataset's platform profile (wand); for a track
+  with no platform, the default is configurable in Settings.</p>
 
   <h3>Scope, history, and recipes</h3>
   <div class="tablewrap"><table class="wrap">
@@ -571,23 +640,34 @@ footer { border-top: 1px solid var(--line); margin-top: 40px; padding-top: 20px;
   </figure>
 
   <ol class="steps">
-    <li>Press <strong>Repair flagged points</strong>. The repair is computed but not applied.</li>
+    <li>Press <strong>Repair flagged points</strong>. The repair is computed but not applied. If the track has untimed points or repeated timestamps, the app tells you and opens the fix instead (see below).</li>
     <li>Read the fact list: how many points before and after, how many moved, and the largest position and elevation shift.</li>
     <li><strong>Revert</strong> discards it and changes nothing. <strong>Accept</strong> applies it as a single undoable operation.</li>
   </ol>
 
   <div class="note">
     <strong>Repaired points are refitted, not deleted — and they say so.</strong>
-    Flagged samples are re-derived from their surviving neighbours through the same plausibility-gated
-    engine Fill gaps uses, so the track keeps its point count. Each one is marked <code>interpolated</code>
-    in its provenance, counted on the Overview tab, and disclosed in the HTML report. A synthesised
-    sample is never presented as an observed one.
+    Only the part of a sample that was wrong is re-derived from its surviving neighbours: an altitude
+    spike gets a new altitude and keeps its measured position. The fit goes through the same
+    plausibility-gated engine Fill gaps uses, so the track keeps its point count. Each repaired sample is
+    marked <code>interpolated</code> and <code>outlier_reconstructed</code> in its provenance (keeping any flags
+    it already had), counted on the Overview tab, and disclosed in the HTML report.
+  </div>
+
+  <div class="note">
+    <strong>Why a re-scan no longer finds "new" outliers at the same spot.</strong>
+    Bad samples that sit next to each other used to hide one another, and the sample <em>after</em> a spike
+    was blamed for the spike's speed. Detection now repeats — setting aside the worst sample of each cluster
+    and re-checking its neighbours as they will look after the repair — until nothing new appears, and only
+    charges speed to a sample when both of its legs are wrong. A step change (for example a GPS altitude
+    jump that persists) is not treated as an outlier at all; removing samples cannot fix a step.
   </div>
 
   <div class="caution">
-    <strong>A track with any untimed sample falls back to deletion.</strong>
-    Reconstruction fits against time, so it cannot run without it. The app says so on the control
-    rather than failing when you press it.
+    <strong>Untimed or repeated timestamps block reconstruction.</strong>
+    Reconstruction fits against time. Rather than quietly deleting the flagged samples instead (which
+    opened gaps that the next scan reported), the app names what is in the way and opens
+    <strong>Drop untimed points</strong> or <strong>De-jitter timestamps</strong> for you.
   </div>
 </section>
 
@@ -887,6 +967,15 @@ footer { border-top: 1px solid var(--line); margin-top: 40px; padding-top: 20px;
     <li><strong>Repair flagged points</strong>, read the preview, then Accept or Revert.</li>
     <li>Re-scan. The score should improve and the point count should be unchanged.</li>
     <li>If you disagree with the result, undo it — or use Transform → Drop outliers to run the same operation with your own thresholds and motion profile.</li>
+    <li>If the check fails for a reason that does not apply to this recording, use <strong>Override…</strong> instead of editing the data.</li>
+  </ol>
+
+  <h3>Cleaning a CSV whose timestamps would not all parse</h3>
+  <ol class="steps">
+    <li>Import the file. The summary card shows how many points have no timestamp; confirm the platform.</li>
+    <li><strong>Overview</strong> → Schema / Parse lists the live untimed count with <strong>Drop N untimed point(s) — fix in Transform →</strong>. Press it.</li>
+    <li>Apply <strong>Drop untimed points</strong>. The live count drops to zero; the import note about unparseable times stays, because it describes the original file.</li>
+    <li>Follow the repair-order checklist: de-jitter if it flags duplicates, then repair outliers, then fill any gaps the Gaps check reports — its button pre-fills the same threshold the check used.</li>
   </ol>
 
   <h3>Exporting a dataset</h3>
@@ -917,6 +1006,17 @@ footer { border-top: 1px solid var(--line); margin-top: 40px; padding-top: 20px;
 
 <section id="faq">
   <h2>Troubleshooting</h2>
+
+  <h3>Track Health still mentions rows with bad timestamps after I dropped them</h3>
+  <p>The lines under <em>Import notes</em> describe the file as it was imported and never change. The
+  <em>live</em> lines above them count what is in the track now. <strong>Drop invalid coordinates</strong>
+  does not touch untimed points — use <strong>Drop untimed points</strong>.</p>
+
+  <h3>A saved project opened without its undo history</h3>
+  <p>Undo history is rebuilt by re-running the recorded operations. If an operation has since been
+  corrected (for example Drop outliers in this release), its old result can no longer be reproduced
+  exactly, so that track's undo history is cleared and a warning is written to the log. The track
+  itself opens exactly as it was saved.</p>
 
   <h3>Which Windows download should I use?</h3>
   <div class="tablewrap"><table>

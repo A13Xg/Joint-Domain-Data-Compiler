@@ -1094,3 +1094,63 @@ button:not(:disabled):active { transform: translateY(1px); }
 .map-measure-legs { display: flex; flex-wrap: wrap; gap: 4px 12px; color: var(--text-dim); }
 .measure-vertex-label { font: 700 10px/1 var(--mono); padding: 1px 4px; }
 button.toggle-on { border-color: var(--accent); color: var(--text); background: color-mix(in srgb, var(--accent) 22%, var(--bg-2)); }
+
+/* ---------- Auto-suggested values (wand + glow) ---------- */
+/* A value the app detected and suggested, or a fix pre-filled, glows violet and
+   carries the wand until the user changes it — so a chosen-for-you number is
+   never mistaken for one the user typed. */
+:root { --auto-glow: #a78bfa; }
+.auto-wand { display: inline-flex; align-items: center; color: var(--auto-glow); margin-left: 4px; }
+.preset-label { display: inline-flex; align-items: center; gap: 4px; }
+.preset-field select, .preset-field input { min-width: 150px; }
+.is-auto select, .is-auto input {
+  border-color: var(--auto-glow) !important;
+  box-shadow: 0 0 0 1px var(--auto-glow), 0 0 8px rgba(167, 139, 250, 0.55);
+}
+.preset-note { font-size: 10.5px; color: var(--text-dim); }
+.preset-error { font-size: 10.5px; color: #ef4444; }
+.help-tip .info-icon { font-style: normal; background: var(--bg-3, #3a3f4b); }
+.help-tip-box { min-width: 240px; max-width: 360px; line-height: 1.45; }
+
+/* ---------- Fixes, prerequisites, follow-ups ---------- */
+.op-card.is-focused { border-color: var(--auto-glow); box-shadow: 0 0 0 1px var(--auto-glow), 0 0 16px rgba(167, 139, 250, 0.45); }
+.op-focus-reason { margin: 4px 0 0; color: var(--auto-glow); }
+.op-prereq { display: flex; flex-direction: column; gap: 6px; padding: 8px; border: 1px dashed #eab308; border-radius: 6px; width: 100%; }
+.op-prereq-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.fix-button { border-color: var(--auto-glow); }
+.next-steps { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 12px; margin: 8px 0; border-radius: var(--radius); border: 1px solid var(--border); background: var(--bg-1); }
+.next-steps-warn { border-color: #eab308; }
+.next-steps-info { border-color: var(--auto-glow); }
+.next-step { display: inline-flex; align-items: center; gap: 8px; }
+.link-button { background: none; border: none; color: var(--accent-2); padding: 0 4px; cursor: pointer; text-decoration: underline; }
+.repair-pipeline { margin: 8px 0 14px; padding: 8px 12px; background: var(--bg-1); border: 1px solid var(--border); border-radius: var(--radius); }
+.repair-pipeline summary { cursor: pointer; display: flex; align-items: center; gap: 6px; font-weight: 600; }
+.repair-pipeline ol { margin: 8px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
+.pipeline-step { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+.pipeline-badge { display: inline-flex; width: 16px; height: 16px; border-radius: 50%; align-items: center; justify-content: center; font-size: 10px; font-weight: 700; }
+.pipeline-badge.badge-done { background: #10b981; color: #fff; }
+.pipeline-badge.badge-needed { background: #ef4444; color: #fff; }
+.pipeline-badge.badge-check { background: #eab308; color: #111; }
+.pipeline-badge.badge-optional { background: var(--border); color: var(--text); }
+
+/* ---------- Track Health: platform, overrides ---------- */
+.platform-field select { min-width: 210px; }
+.badge-overridden { color: var(--auto-glow); }
+.health-check-overridden { opacity: 0.75; border-style: dashed; }
+.check-override { font-size: 11px; padding: 2px 8px; }
+.check-override-confirm { display: flex; flex-direction: column; gap: 6px; padding: 8px; border: 1px dashed var(--auto-glow); border-radius: 6px; font-size: 11.5px; }
+.check-override-confirm .chk { align-items: flex-start; }
+
+/* ---------- Import summary card (non-modal) ---------- */
+.import-summary-card {
+  position: fixed; right: 18px; bottom: 18px; z-index: 900; width: 360px; max-width: calc(100vw - 36px);
+  display: flex; flex-direction: column; gap: 8px; padding: 14px 16px;
+  background: var(--bg-2); border: 1px solid var(--border-bright, var(--border)); border-radius: var(--radius);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+}
+.import-summary-card header { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.import-summary-card h3 { margin: 0; font-size: 14px; word-break: break-all; }
+.import-summary-grid { display: grid; grid-template-columns: max-content 1fr; gap: 3px 10px; margin: 0; font-size: 12px; }
+.import-summary-grid dt { color: var(--text-dim); }
+.import-summary-grid dd { margin: 0; }
+.import-summary-actions { display: flex; gap: 8px; justify-content: flex-end; }

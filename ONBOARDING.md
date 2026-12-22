@@ -101,9 +101,12 @@ src/
 
   core/
     parsers/                 # Format-specific parsers (GPX, CSV, KML, NMEA, GPB)
-    transformations/         # Dataset operations (resample, dedupe, smooth, etc.)
+    transforms.ts            # Pure point-array primitives
+    operations/              # Registered, versioned operations (resample, outliers, fill gaps, …)
+                             #   prerequisites.ts: which repairs depend on which, and in what order
+    platform/                # Platform profiles, detection, Track Health config, transform presets
     stats.ts                 # Statistical analysis (bbox, ranges, counts)
-    quality/                 # Quality-event detection (gaps, duplicates, jumps)
+    quality/                 # Quality events, Track Health checks, shared outlier detector
     kinematic.ts             # Velocity, acceleration derivation
     format.ts                # Timestamp/coordinate formatting utilities
     logger.ts                # Singleton logger (feeds LogConsole)

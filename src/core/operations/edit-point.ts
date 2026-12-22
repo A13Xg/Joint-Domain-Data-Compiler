@@ -109,8 +109,11 @@ function validateFields(value: unknown): EditPointFields {
   const record = requireRecord(value, 'Edit point fields')
   rejectUnknownKeys(record, 'Edit point fields', [...SCALAR_FIELD_KEYS, 'ext'])
   const fields: EditPointFields = {}
-  if (record.lat !== undefined) fields.lat = requireFinite(record.lat, 'lat')
-  if (record.lon !== undefined) fields.lon = requireFinite(record.lon, 'lon')
+  // Range-checked here, not just finite: a project archive rejects an
+  // out-of-range coordinate on restore, so one bad edit would make the whole
+  // saved project unopenable.
+  if (record.lat !== undefined) fields.lat = requireInRange(record.lat, 'lat', -90, 90)
+  if (record.lon !== undefined) fields.lon = requireInRange(record.lon, 'lon', -180, 180)
   if (record.ele !== undefined) fields.ele = requireFinite(record.ele, 'ele')
   if (record.time !== undefined) fields.time = requireFinite(record.time, 'time')
   if (record.name !== undefined) fields.name = requireString(record.name, 'name')
@@ -118,6 +121,12 @@ function validateFields(value: unknown): EditPointFields {
   if (record.ext !== undefined) fields.ext = validateExt(record.ext)
   if (Object.keys(fields).length === 0) throw new Error('Edit point: fields must include at least one change')
   return fields
+}
+
+function requireInRange(value: unknown, label: string, min: number, max: number): number {
+  const numeric = requireFinite(value, label)
+  if (numeric < min || numeric > max) throw new Error(`${label} must be between ${min} and ${max}`)
+  return numeric
 }
 
 function requireString(value: unknown, label: string): string {

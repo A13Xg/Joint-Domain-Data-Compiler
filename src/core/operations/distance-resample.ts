@@ -1,4 +1,5 @@
-import { collectChannels, haversineMeters, inferChannelDefinitions, type Dataset, type TrackPoint } from '../model'
+import { collectChannels, haversineMeters, type TrackPoint } from '../model'
+import { withPoints } from '../transforms'
 import type { OperationDefinition, OperationExecutionContext, OperationExecutionResult } from '../recipes/model'
 import { monotoneCubicInterpolate } from './monotone-interpolation'
 import { isAngularChannel, unwrapDegrees, unwrapLongitudes, wrapDegrees, wrapLongitude } from './angular'
@@ -123,17 +124,12 @@ function execute(context: OperationExecutionContext<DistanceResampleParams>): Op
     }
   })
 
-  const channels = collectChannels(output)
-  const dataset: Dataset = {
-    ...context.dataset,
-    points: output,
-    channels,
-    metadata: context.dataset.metadata
-      ? { ...context.dataset.metadata, channels: inferChannelDefinitions(output, channels) }
-      : undefined,
-  }
+  // withPoints keeps the declared channel definitions (units, heading semantics).
+  const dataset = withPoints(context.dataset, output)
   const droppedCoincident = source.length - kept.length
   const warnings: string[] = []
+  const someEle = kept.some((p) => p.ele !== undefined)
+  if (someEle && !hasEle) warnings.push('Elevation was dropped from the output: some points have none, and a fit needs it at every knot')
   if (droppedCoincident > 0) warnings.push(`Dropped ${droppedCoincident.toLocaleString()} coincident point(s) before fitting`)
   if (hasAllTime && !timeMonotone) warnings.push('Source time is not monotone with cumulative distance; time was dropped from the resampled output')
   return {

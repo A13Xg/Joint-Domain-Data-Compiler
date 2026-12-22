@@ -12,7 +12,7 @@ notices to accompany every copy.
 | Package | Version | License |
 |---|---|---|
 | leaflet | 1.9.4 | BSD-2-Clause |
-| papaparse | 5.7.1 | MIT |
+| papaparse | 5.7.2 | MIT |
 | react | 19.3.1 | MIT |
 | react-dom | 19.3.1 | MIT |
 | scheduler | 0.28.0 | MIT |
@@ -64,7 +64,7 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### papaparse 5.7.1
+### papaparse 5.7.2
 
 https://www.papaparse.com/
 

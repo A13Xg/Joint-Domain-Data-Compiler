@@ -91,7 +91,12 @@ check('A single spike flags only that point', positionResult.flaggedIndices.leng
 const tooShort = detectOutliers(straightLevel().slice(0, 8), config)
 check('Returns nothing when the track is shorter than a full window', tooShort.flaggedIndices.length === 0 && tooShort.scoreByIndex.size === 0)
 
-check('Scores every point that has a full window on both sides', clean.scoreByIndex.size === COUNT - config.windowSize * 2)
+check('Scores all usable measured points, including edges', clean.scoreByIndex.size === COUNT)
+const edgeSpike = straightLevel()
+edgeSpike[0] = { ...edgeSpike[0]!, lat: edgeSpike[0]!.lat + 0.5 }
+const edgeResult = detectOutliers(edgeSpike, { ...config, maxPasses: 1 })
+check('A displaced endpoint remains detectable', edgeResult.flaggedIndices.includes(0))
+check('A smooth turn is not falsely flagged at either endpoint', [0, COUNT - 1].every(index => !detectOutliers(smoothTurn(), config).flaggedIndices.includes(index)))
 
 console.log(`\n${failures === 0 ? 'ALL OUTLIER CHECKS PASSED' : `${failures} OUTLIER CHECK(S) FAILED`}`)
 process.exit(failures === 0 ? 0 : 1)
