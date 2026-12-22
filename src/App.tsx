@@ -1185,7 +1185,8 @@ export default function App() {
         </main>
       </div>
       <section className={`log-dock${logCollapsed ? ' is-collapsed' : ''}`}><LogConsole collapsed={logCollapsed} onToggleCollapsed={() => setLogCollapsed((current) => !current)} /></section>
-      {(() => {
+      {/* Keep queued confirmations accessible on Overview without covering controls in other tabs. */}
+      {tab === 'overview' && (() => {
         const queued = importSummaryQueue.map((id) => datasets.find((dataset) => dataset.id === id)).filter((dataset): dataset is Dataset => dataset !== undefined)
         const head = queued[0]
         if (!head) return null

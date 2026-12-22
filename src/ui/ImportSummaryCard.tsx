@@ -16,8 +16,8 @@ interface Props {
 /**
  * The "what did I just load" card shown after each file import.
  *
- * Deliberately non-modal — no backdrop, no focus trap — so it never blocks the
- * workbench (or a scripted import flow) behind it. The platform is
+ * Deliberately non-modal — no backdrop, no focus trap. The parent shows the
+ * queued cards only on Overview, so other workbench tabs remain unobstructed. The platform is
  * pre-selected from detection and marked with the wand until the user picks
  * something else; Confirm records the choice as the user's, Later keeps the
  * auto-detected guess (still changeable from Track Health).

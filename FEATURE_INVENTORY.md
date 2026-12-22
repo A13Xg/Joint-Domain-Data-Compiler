@@ -554,6 +554,7 @@ All read-only by default; editable text inputs when unlocked:
 
 ### StatsPanel (read-only report)
 - **Metric cards** — "Points", "Valid coords", "Distance", "Duration", "Avg rate", "Max speed", "Elev gain", "Elev range"
+- **Import platform confirmation card** — queued after file imports on Overview; Confirm records the selection, Later retains detection. Hidden on other tabs without discarding the queue.
 - **Import summary** (if `dataset.metadata.source` exists) — file, accepted/warnings, checksum (sha256 truncated + full in title), parser, references
 - **Bookmarks section:**
   - Heading "Bookmarks (n)"

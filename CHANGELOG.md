@@ -11,6 +11,7 @@ Versioning; release tags use the `vX.Y.Z` form.
 - Reject malformed or unsupported compute requests, invalid preset inputs and non-finite timestamps;
   retain exact preset thresholds rather than rounding operation parameters.
 - Recreate compute workers after a failure instead of reusing a disposed worker.
+- Keep import-confirmation cards on Overview so they do not intercept interactions in other tabs.
 - Remove unbounded array spreads from large-track operations and visualization; add large-data regression coverage.
 
 - **"Rows missing timestamps" could not be removed.** CSV rows whose time would not parse import as

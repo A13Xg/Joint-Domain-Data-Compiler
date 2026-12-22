@@ -1144,6 +1144,7 @@ button.toggle-on { border-color: var(--accent); color: var(--text); background: 
 /* ---------- Import summary card (non-modal) ---------- */
 .import-summary-card {
   position: fixed; right: 18px; bottom: 18px; z-index: 900; width: 360px; max-width: calc(100vw - 36px);
+  max-height: calc(100dvh - 36px); overflow-y: auto;
   display: flex; flex-direction: column; gap: 8px; padding: 14px 16px;
   background: var(--bg-2); border: 1px solid var(--border-bright, var(--border)); border-radius: var(--radius);
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);

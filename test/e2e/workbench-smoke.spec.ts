@@ -138,7 +138,24 @@ test('primary local-first workflow: import, inspect, transform, save/open, and e
   await expect(page.getByText('1 dataset loaded')).toBeVisible()
   await expect(page.getByText('8', { exact: true }).first()).toBeVisible()
   await expect(page.getByText(/sha256:/)).toBeVisible()
-  await expect(page.locator('.workspace')).toHaveScreenshot('imported-workspace.png', { animations: 'disabled', caret: 'hide', maxDiffPixels: 20 })
+  // Verify the actual import/platform flow rather than a pre-cleanup pixel
+  // baseline that also varies with the browser and system fonts.
+  const summary = page.getByRole('dialog', { name: 'Imported real-usgs.gpx' })
+  await expect(summary).toBeVisible()
+  const importedPlatform = await summary.getByRole('combobox').inputValue()
+  await page.getByRole('button', { name: 'Table', exact: true }).click()
+  await expect(summary).toBeHidden()
+  await page.getByRole('button', { name: 'Overview', exact: true }).click()
+  await expect(summary).toBeVisible()
+  await summary.getByRole('button', { name: 'Confirm', exact: true }).click()
+  await expect(summary).toBeHidden()
+  await expect(page.locator('.health-header select')).toHaveValue(importedPlatform)
+  await expect(page.locator('.health-score-badge')).toBeVisible()
+  await expect(page.locator('.health-check').filter({ hasText: 'Schema / Parse' })).toHaveClass(/health-check-pass/)
+  await test.info().attach('imported-workspace', {
+    body: await page.locator('.workspace').screenshot({ animations: 'disabled', caret: 'hide' }),
+    contentType: 'image/png',
+  })
 
   await page.getByRole('button', { name: 'Table', exact: true }).click()
   await expect(page.getByText('8 / 8 rows')).toBeVisible()
