@@ -15,7 +15,7 @@ test.beforeEach(async ({ page }) => {
   await page.evaluate(() => window.localStorage.removeItem('jddc.settings.v1'))
 })
 
-test('default motion profile persists across a reload and is picked up by the Transform tab', async ({ page }) => {
+test('default motion preference persists; the dataset platform takes precedence in Transform', async ({ page }) => {
   await page.goto('/')
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
 
@@ -32,7 +32,12 @@ test('default motion profile persists across a reload and is picked up by the Tr
   await page.locator('input[type=file][multiple]').first().setInputFiles(fixture)
   await page.getByRole('button', { name: 'Transform', exact: true }).click()
   const outlierCard = page.locator('.op-card').filter({ hasText: 'Drop outliers' })
-  await expect(outlierCard.getByLabel('motion profile')).toHaveValue('marine')
+  const motionProfile = outlierCard.getByRole('combobox', { name: /^motion profile/ })
+  await expect(motionProfile).toHaveValue('aircraft')
+  await page.getByRole('button', { name: 'Overview', exact: true }).click()
+  await page.locator('.health-header select').selectOption('marine')
+  await page.getByRole('button', { name: 'Transform', exact: true }).click()
+  await expect(motionProfile).toHaveValue('marine')
 })
 
 test('point budget settings persist across a reload and "Reset to defaults" restores every field', async ({ page }) => {

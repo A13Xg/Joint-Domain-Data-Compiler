@@ -88,7 +88,7 @@ function InvalidateSizeOnResize() {
   const map = useMap()
   useEffect(() => {
     const container = map.getContainer()
-    const observer = new ResizeObserver(() => map.invalidateSize())
+    const observer = new ResizeObserver(() => { if (container.isConnected) map.invalidateSize() })
     observer.observe(container)
     return () => observer.disconnect()
   }, [map])
