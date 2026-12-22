@@ -91,7 +91,7 @@ export const fillGapsOperation: OperationDefinition<FillGapsParams> = {
         continue
       }
 
-      output.push(...candidates)
+      for (const candidate of candidates) output.push(candidate)
       filledGaps++
       insertedPoints += candidates.length
     }

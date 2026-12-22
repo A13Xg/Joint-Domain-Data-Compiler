@@ -24,7 +24,10 @@ interface Props {
  */
 const KNOWN_FLAG_LABELS: Record<string, string> = {
   interpolated: 'Interpolated',
+  outlier_reconstructed: 'Outlier reconstructed',
   hampel_corrected: 'Hampel-corrected elevation',
+  median_filtered: 'Median-filtered elevation',
+  smoothed: 'Smoothed (moving average)',
   ema_smoothed: 'EMA-smoothed elevation',
   time_dejittered: 'De-jittered timestamp',
 }

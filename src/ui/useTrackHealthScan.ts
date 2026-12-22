@@ -4,6 +4,8 @@ import type { TrackHealthReport } from '../core/quality/trackHealthTypes'
 import type { TrackHealthScanPayload } from '../compute/tasks'
 import { ComputeClient, type ComputeRunHandle } from '../compute/client'
 import { errorMessage, isAbortError } from '../core/errors'
+import { isPlatformId, trackHealthConfigFor } from '../core/platform/platforms'
+import type { TrackHealthCheckId } from '../core/quality/trackHealthTypes'
 
 export type TrackHealthScanStatus = 'idle' | 'scanning' | 'ready' | 'error'
 
@@ -40,11 +42,16 @@ export function useTrackHealthScan(dataset: Dataset | null): TrackHealthScanStat
   const runIdRef = useRef(0)
 
   useEffect(() => () => {
+    runIdRef.current++
     activeHandleRef.current?.cancel()
+    activeHandleRef.current = null
     clientRef.current?.dispose()
+    clientRef.current = null
   }, [])
 
   const runScan = useCallback(async () => {
+    activeHandleRef.current?.cancel()
+    const runId = ++runIdRef.current
     if (!dataset) {
       setStatus('idle')
       setReport(null)
@@ -53,8 +60,6 @@ export function useTrackHealthScan(dataset: Dataset | null): TrackHealthScanStat
       return
     }
 
-    activeHandleRef.current?.cancel()
-    const runId = ++runIdRef.current
     const isCurrent = () => runId === runIdRef.current
 
     setStatus('scanning')
@@ -62,7 +67,7 @@ export function useTrackHealthScan(dataset: Dataset | null): TrackHealthScanStat
     setProgress(null)
 
     try {
-      if (!clientRef.current) {
+      if (!clientRef.current || clientRef.current.isDisposed) {
         const worker = new Worker(new URL('../compute/worker.ts', import.meta.url), { type: 'module' })
         clientRef.current = new ComputeClient(worker)
       }
@@ -72,6 +77,9 @@ export function useTrackHealthScan(dataset: Dataset | null): TrackHealthScanStat
         sourceFormat: dataset.sourceFormat,
         warnings: dataset.warnings,
         datasetId: dataset.id,
+        // No platform (a project saved before platforms existed) keeps the historical defaults.
+        config: isPlatformId(dataset.platform) ? trackHealthConfigFor(dataset.platform) : undefined,
+        overrides: (dataset.healthOverrides ?? []) as TrackHealthCheckId[],
       }
 
       const handle = clientRef.current.run<TrackHealthScanPayload, TrackHealthReport>('track-health-scan', 1, payload, {

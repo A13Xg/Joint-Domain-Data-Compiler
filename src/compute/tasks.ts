@@ -5,7 +5,7 @@ import { buildGpxChunked } from '../core/compute/gpxExport'
 import type { GpxExportOptions } from '../core/exporters/gpx'
 import { computeTrackHealth } from '../core/quality/trackHealth'
 import { DEFAULT_TRACK_HEALTH_CONFIG, type TrackHealthConfig } from '../core/quality/trackHealthConfig'
-import type { TrackHealthReport } from '../core/quality/trackHealthTypes'
+import { TRACK_HEALTH_CHECK_IDS, type TrackHealthCheckId, type TrackHealthReport } from '../core/quality/trackHealthTypes'
 import type { SourceFormat } from '../core/model'
 import type { ComputeTaskDefinition } from './protocol'
 
@@ -116,6 +116,8 @@ export interface TrackHealthScanPayload {
   warnings: string[]
   datasetId: string
   config?: TrackHealthConfig
+  /** Failed checks the user has overridden: excluded from the score like N/A. */
+  overrides?: TrackHealthCheckId[]
 }
 
 export const trackHealthScanTask: ComputeTaskDefinition<TrackHealthScanPayload, TrackHealthReport> = {
@@ -129,6 +131,7 @@ export const trackHealthScanTask: ComputeTaskDefinition<TrackHealthScanPayload, 
       warnings: stringArray(value.warnings, 'warnings'),
       datasetId: nonEmptyString(value.datasetId, 'datasetId'),
       config: value.config === undefined ? undefined : trackHealthConfig(value.config),
+      overrides: value.overrides === undefined ? undefined : trackHealthOverrides(value.overrides),
     }
   },
   run(payload, context) {
@@ -145,7 +148,7 @@ export const trackHealthScanTask: ComputeTaskDefinition<TrackHealthScanPayload, 
     return computeTrackHealth(dataset, payload.config ?? DEFAULT_TRACK_HEALTH_CONFIG, (completed, total, message) => {
       if (context.signal.aborted) return
       context.reportProgress({ completed, total, message })
-    })
+    }, payload.overrides)
   },
 }
 
@@ -212,21 +215,35 @@ function boolean(value: unknown, field: string): boolean {
 // rejected rather than silently coerced into the scan's thresholds.
 function trackHealthConfig(value: unknown): TrackHealthConfig {
   const raw = record(value, 'config')
-  const merged = structuredClone(DEFAULT_TRACK_HEALTH_CONFIG) as unknown as Record<string, Record<string, number>>
+  const merged = structuredClone(DEFAULT_TRACK_HEALTH_CONFIG) as unknown as Record<string, Record<string, number | boolean>>
   for (const [section, overrides] of Object.entries(raw)) {
-    const target = merged[section]
+    const target = Object.hasOwn(merged, section) ? merged[section] : undefined
     if (!target) throw new Error(`config.${section} is not a known track health section`)
     for (const [key, override] of Object.entries(record(overrides, `config.${section}`))) {
-      if (!(key in target)) throw new Error(`config.${section}.${key} is not a known track health setting`)
-      if (typeof override !== 'number' || !Number.isFinite(override)) throw new Error(`config.${section}.${key} must be a finite number`)
+      if (!Object.hasOwn(target, key)) throw new Error(`config.${section}.${key} is not a known track health setting`)
+      // A setting keeps the type its default has: on/off switches stay booleans
+      // and every threshold stays a finite number.
+      if (typeof target[key] === 'boolean') {
+        if (typeof override !== 'boolean') throw new Error(`config.${section}.${key} must be a boolean`)
+      } else if (typeof override !== 'number' || !Number.isFinite(override)) {
+        throw new Error(`config.${section}.${key} must be a finite number`)
+      }
       target[key] = override
     }
   }
   return merged as unknown as TrackHealthConfig
 }
 
+function trackHealthOverrides(value: unknown): TrackHealthCheckId[] {
+  const ids = stringArray(value, 'overrides')
+  for (const id of ids) {
+    if (!(TRACK_HEALTH_CHECK_IDS as readonly string[]).includes(id)) throw new Error(`overrides contains an unknown check id: ${id}`)
+  }
+  return ids as TrackHealthCheckId[]
+}
+
 function sourceFormat(value: unknown): SourceFormat {
-  const validFormats = ['csv', 'gpx', 'geojson', 'kml', 'nmea', 'gpb', 'eag', 'unknown']
+  const validFormats = ['csv', 'gpx', 'geojson', 'kml', 'nmea', 'gpb', 'eag', 'p5', 'unknown']
   if (typeof value !== 'string' || !validFormats.includes(value)) throw new Error(`sourceFormat must be one of ${validFormats.join(', ')}`)
   return value as SourceFormat
 }

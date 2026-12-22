@@ -1,5 +1,7 @@
 import type { Dataset, TrackPoint } from '../src/core/model.ts'
 import { computeTrackHealth } from '../src/core/quality/trackHealth.ts'
+import { altitudeProfileCheck } from '../src/core/quality/trackHealthChecks.ts'
+import { detectMovementWindow } from '../src/core/quality/movementWindow.ts'
 import { DEFAULT_TRACK_HEALTH_CONFIG } from '../src/core/quality/trackHealthConfig.ts'
 import type { TrackHealthCheckId, TrackHealthReport } from '../src/core/quality/trackHealthTypes.ts'
 
@@ -59,6 +61,18 @@ const weighted = healthy.checks.filter((entry) => entry.weight > 0)
 check('Weighted checks sum to 100', weighted.reduce((sum, entry) => sum + entry.weight, 0) === 100)
 check('Each check awards exactly its own weight', weighted.every((entry) => entry.pointsAwarded === entry.weight))
 check('The schema gate carries no weight', healthy.checks.find((entry) => entry.id === 'schema-parse')?.weight === 0)
+
+// Large imports are supported; passing all elevations as variadic arguments
+// overflows V8's call stack long before the documented import budget.
+const largeFlight = Array.from({ length: 150_000 }, (_, index) => {
+  const fraction = index / 149_999
+  return { lat: 40 + fraction * 0.5, lon: -100, ele: 50 + 2950 * Math.sin(Math.PI * fraction) ** 2, time: START + index * 1000 }
+})
+const largeConfig = DEFAULT_TRACK_HEALTH_CONFIG
+const largeAltitude = altitudeProfileCheck.run(largeFlight, dataset(largeFlight), largeConfig, {
+  movementWindow: detectMovementWindow(largeFlight, largeConfig.movementWindow),
+})
+check('Altitude scan supports 150,000 points without overflowing the call stack', largeAltitude.status !== 'na')
 
 // --- N/A handling and re-weighting ----------------------------------------
 const noElevation = computeTrackHealth(dataset(without(flight(), 'ele')))

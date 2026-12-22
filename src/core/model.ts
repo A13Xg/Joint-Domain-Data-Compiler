@@ -122,6 +122,16 @@ export interface Dataset {
   /** Records the parser rejected before import, keyed by reason. */
   droppedCounts?: Record<string, number>
   createdAt: number
+  /**
+   * What kind of platform produced the track (`core/platform/platforms.ts`).
+   * Drives Track Health thresholds and transform presets. Not part of the
+   * dataset fingerprint: relabelling a track does not change its data.
+   */
+  platform?: string
+  /** 'auto' while the platform is still the detector's guess; 'user' once confirmed or changed. */
+  platformSource?: 'auto' | 'user'
+  /** Failed Track Health checks the user chose to exclude from the score. */
+  healthOverrides?: string[]
 }
 
 export interface BoundingBox {

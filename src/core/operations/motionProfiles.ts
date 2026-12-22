@@ -18,7 +18,8 @@
  * to fill is the failure mode users cannot see.
  */
 
-export type MotionProfileId = 'aircraft' | 'ground' | 'marine' | 'unconstrained'
+// 'aircraft' is the fast-jet envelope and keeps its id so recorded recipes still validate.
+export type MotionProfileId = 'aircraft' | 'slow-aircraft' | 'rotary' | 'ground' | 'marine' | 'person' | 'unconstrained'
 
 export interface MotionProfile {
   id: MotionProfileId
@@ -47,7 +48,7 @@ export interface MotionProfile {
 export const MOTION_PROFILES: Record<MotionProfileId, MotionProfile> = {
   aircraft: {
     id: 'aircraft',
-    label: 'Aircraft',
+    label: 'Fast aircraft',
     // Mach 2 at sea-level standard, 20,000 ft/min, and a 3 g turn — a fighter
     // envelope, so a transport-category fill is never refused for being slow.
     description: 'Fixed-wing envelope: up to Mach 2, 100 m/s vertical, 3 g.',
@@ -55,6 +56,30 @@ export const MOTION_PROFILES: Record<MotionProfileId, MotionProfile> = {
     maxVerticalSpeedMps: 100,
     maxTurnRateDps: 30,
     maxHorizontalAccelMps2: 30,
+    interpolation: 'spline',
+  },
+  'slow-aircraft': {
+    id: 'slow-aircraft',
+    label: 'Slow aircraft',
+    // Tankers, transports and ISR orbiters: Mach 0.9 and a standard-rate turn
+    // with five times the headroom, so a tight orbit is never refused.
+    description: 'Transport/tanker/ISR envelope: up to 300 m/s, 40 m/s vertical, 15°/s.',
+    maxGroundSpeedMps: 300,
+    maxVerticalSpeedMps: 40,
+    maxTurnRateDps: 15,
+    maxHorizontalAccelMps2: 10,
+    interpolation: 'spline',
+  },
+  rotary: {
+    id: 'rotary',
+    label: 'Helicopter',
+    // Hover and pedal turns mean the turn ceiling is high and there is no
+    // speed floor; the speed ceiling sits just above a fast helicopter's VNE.
+    description: 'Rotary-wing envelope: up to 100 m/s, 25 m/s vertical, 90°/s (pedal turns), hover allowed.',
+    maxGroundSpeedMps: 100,
+    maxVerticalSpeedMps: 25,
+    maxTurnRateDps: 90,
+    maxHorizontalAccelMps2: 10,
     interpolation: 'spline',
   },
   ground: {
@@ -80,6 +105,17 @@ export const MOTION_PROFILES: Record<MotionProfileId, MotionProfile> = {
     maxHorizontalAccelMps2: 5,
     interpolation: 'spline',
   },
+  person: {
+    id: 'person',
+    label: 'Person',
+    // A sprinting human with GPS noise on top; a person can turn on the spot.
+    description: 'Dismounted envelope: up to 12 m/s, 5 m/s vertical, 180°/s.',
+    maxGroundSpeedMps: 12,
+    maxVerticalSpeedMps: 5,
+    maxTurnRateDps: 180,
+    maxHorizontalAccelMps2: 6,
+    interpolation: 'spline',
+  },
   unconstrained: {
     id: 'unconstrained',
     label: 'None (vector-only)',
@@ -92,4 +128,4 @@ export const MOTION_PROFILES: Record<MotionProfileId, MotionProfile> = {
   },
 }
 
-export const MOTION_PROFILE_IDS: readonly MotionProfileId[] = ['aircraft', 'ground', 'marine', 'unconstrained']
+export const MOTION_PROFILE_IDS: readonly MotionProfileId[] = ['person', 'ground', 'marine', 'aircraft', 'slow-aircraft', 'rotary', 'unconstrained']

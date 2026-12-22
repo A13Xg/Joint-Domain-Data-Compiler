@@ -18,6 +18,9 @@ import type { MotionProfile } from './motionProfiles'
 
 export interface TimedPoint extends TrackPoint { time: number }
 
+/** Shortest interval (s) over which acceleration and turn rate are judged; see `firstProfileViolation`. */
+const MIN_RATE_BASELINE_S = 1
+
 /**
  * Up to `count` real (non-synthesized) points walking outward from `start`
  * in `step` order, returned chronologically.
@@ -28,11 +31,17 @@ export interface TimedPoint extends TrackPoint { time: number }
  * fit error, and a repeated Apply "walks" the same handful of metres of
  * residual one point further out each time instead of ever converging.
  */
-export function collectRealNeighbors(points: readonly TimedPoint[], start: number, step: -1 | 1, count: number): TimedPoint[] {
+export function collectRealNeighbors(
+  points: readonly TimedPoint[],
+  start: number,
+  step: -1 | 1,
+  count: number,
+  usable: (index: number) => boolean = () => true,
+): TimedPoint[] {
   const collected: TimedPoint[] = []
   for (let index = start; index >= 0 && index < points.length && collected.length < count; index += step) {
     const point = points[index]!
-    if (!isSynthesized(point)) collected.push(point)
+    if (!isSynthesized(point) && usable(index)) collected.push(point)
   }
   if (step === -1) collected.reverse()
   return collected
@@ -106,7 +115,11 @@ export function angularChannelsOf(points: readonly TrackPoint[], declared: reado
  * fill can be internally smooth and still require an impossible jump to meet
  * the real track.
  */
-export function firstProfileViolation(sequence: readonly TrackPoint[], profile: MotionProfile): string | null {
+export function firstProfileViolation(
+  sequence: readonly TrackPoint[],
+  profile: MotionProfile,
+  dimensions: { horizontal: boolean; vertical: boolean } = { horizontal: true, vertical: true },
+): string | null {
   let previousSpeed: number | undefined
   let previousBearing: number | undefined
 
@@ -116,21 +129,30 @@ export function firstProfileViolation(sequence: readonly TrackPoint[], profile: 
     const dt = (to.time! - from.time!) / 1000
     if (dt <= 0) continue
 
-    const distance = haversineMeters(from.lat, from.lon, to.lat, to.lon)
-    const speed = distance / dt
-    if (speed > profile.maxGroundSpeedMps) {
-      return `implied ground speed ${speed.toFixed(1)} m/s exceeds the profile limit of ${profile.maxGroundSpeedMps} m/s`
-    }
-
-    if (from.ele !== undefined && to.ele !== undefined) {
+    if (dimensions.vertical && from.ele !== undefined && to.ele !== undefined) {
       const verticalSpeed = Math.abs(to.ele - from.ele) / dt
       if (verticalSpeed > profile.maxVerticalSpeedMps) {
         return `implied vertical speed ${verticalSpeed.toFixed(1)} m/s exceeds the profile limit of ${profile.maxVerticalSpeedMps} m/s`
       }
     }
+    // A repair that left position untouched cannot be blamed for the
+    // horizontal motion it inherited from the measured data around it.
+    if (!dimensions.horizontal) continue
+
+    const distance = haversineMeters(from.lat, from.lon, to.lat, to.lon)
+    const speed = distance / dt
+    // Speed and heading differentiated over sub-second intervals are dominated
+    // by position noise (1 m of jitter at 10 Hz reads as 10 m/s and tens of
+    // degrees), so their rates of change are judged over at least one second.
+    // Without this every honest repair on high-rate data read as hundreds of
+    // m/s² and was refused.
+    const rateBaseline = Math.max(dt, MIN_RATE_BASELINE_S)
+    if (speed > profile.maxGroundSpeedMps) {
+      return `implied ground speed ${speed.toFixed(1)} m/s exceeds the profile limit of ${profile.maxGroundSpeedMps} m/s`
+    }
 
     if (previousSpeed !== undefined) {
-      const accel = Math.abs(speed - previousSpeed) / dt
+      const accel = Math.abs(speed - previousSpeed) / rateBaseline
       if (accel > profile.maxHorizontalAccelMps2) {
         return `implied acceleration ${accel.toFixed(1)} m/s² exceeds the profile limit of ${profile.maxHorizontalAccelMps2} m/s²`
       }
@@ -142,7 +164,7 @@ export function firstProfileViolation(sequence: readonly TrackPoint[], profile: 
     if (distance === 0) { previousBearing = undefined; continue }
     const heading = initialBearingDegrees(from.lat, from.lon, to.lat, to.lon)
     if (previousBearing !== undefined) {
-      const turnRate = Math.abs(shortestAngleDelta(previousBearing, heading)) / dt
+      const turnRate = Math.abs(shortestAngleDelta(previousBearing, heading)) / rateBaseline
       if (turnRate > profile.maxTurnRateDps) {
         return `implied turn rate ${turnRate.toFixed(1)}°/s exceeds the profile limit of ${profile.maxTurnRateDps}°/s`
       }

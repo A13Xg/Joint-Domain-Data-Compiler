@@ -94,7 +94,7 @@ test('a repair that is not accepted leaves the track untouched', async ({ page }
 
   const card = page.locator('.op-card').filter({ hasText: 'Reduce points' })
   await card.scrollIntoViewIfNeeded()
-  await card.locator('select').selectOption('decimate')
+  await card.getByRole('combobox', { name: /^mode/ }).selectOption('decimate')
 
   const before = await page.locator('.transform-history .muted').first().textContent()
   await card.getByRole('button', { name: 'Apply' }).click()
@@ -122,7 +122,7 @@ test('a destructive transform still names the consequence when previews are off'
 
   const card = page.locator('.op-card').filter({ hasText: 'Reduce points' })
   await card.scrollIntoViewIfNeeded()
-  await card.locator('select').selectOption('decimate')
+  await card.getByRole('combobox', { name: /^mode/ }).selectOption('decimate')
   await card.getByRole('button', { name: 'Apply' }).click()
 
   const dialog = page.locator('.dialog-confirm')
@@ -157,7 +157,7 @@ test('Escape closes the repair preview without clearing the selection behind it'
   await card.scrollIntoViewIfNeeded()
   // Dedupe at a 0 m tolerance removes nothing on this fixture, so the diff has
   // nothing to draw and no gate is raised; decimate does.
-  await card.locator('select').selectOption('decimate')
+  await card.getByRole('combobox', { name: /^mode/ }).selectOption('decimate')
   await card.getByRole('button', { name: 'Apply' }).click()
   await expect(page.locator('.dialog-repair-preview')).toBeVisible()
 

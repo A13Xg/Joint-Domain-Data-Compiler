@@ -9,6 +9,9 @@ import { resolve } from 'node:path'
 test('map layers: tooltips render their content, attribution follows the basemap, teardown is clean', async ({ page }) => {
   const pageErrors: string[] = []
   page.on('pageerror', (error) => pageErrors.push(error.message))
+  page.on('console', (message) => {
+    if (message.type() === 'error' && /Render error:|_leaflet_pos|Map container is being reused/.test(message.text())) pageErrors.push(message.text())
+  })
   await page.goto('/')
   await page.locator('input[type=file][multiple]').first().setInputFiles(resolve('test/fixtures/real-usgs.gpx'))
   await expect(page.getByText('1 dataset loaded')).toBeVisible()
@@ -40,6 +43,10 @@ test('map layers: tooltips render their content, attribution follows the basemap
   // Leaving the tab while the map is fitting its bounds must not touch a removed map.
   await page.getByRole('button', { name: '3D', exact: true }).click()
   await page.getByRole('button', { name: 'Map', exact: true }).click()
+  await expect(page.locator('.leaflet-container')).toBeVisible()
+  await page.getByRole('button', { name: 'Table', exact: true }).click()
+  await page.getByRole('button', { name: 'Map', exact: true }).click()
+  await expect(page.locator('.leaflet-container')).toBeVisible()
   await page.getByRole('button', { name: 'Table', exact: true }).click()
   await page.waitForTimeout(500)
   expect(pageErrors).toEqual([])

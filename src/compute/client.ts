@@ -134,6 +134,10 @@ export class ComputeClient {
     this.worker.terminate?.()
   }
 
+  get isDisposed(): boolean {
+    return this.disposed
+  }
+
   get activeRequestCount(): number {
     return this.pending.size
   }
@@ -176,11 +180,9 @@ export class ComputeClient {
   private assertActive(): void {
     if (this.disposed) throw new Error('Compute client is disposed')
   }
-  /** Reject every in-flight request; used when the worker itself dies. */
+  /** A dead worker cannot accept future work. Dispose so callers can recreate it. */
   private failAll(error: Error): void {
-    for (const [requestId, pending] of [...this.pending]) {
-      this.finish(requestId, () => pending.reject(error))
-    }
+    this.dispose(error.message)
   }
 }
 

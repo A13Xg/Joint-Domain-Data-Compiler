@@ -25,9 +25,10 @@ test('Ctrl/⌘+Z undoes the last transform, but not while typing in a field', as
   await page.getByRole('button', { name: 'Transform', exact: true }).click()
   const points = page.locator('.transform-workspace').getByText(/^\d[\d,]* points$/).first()
   const before = await points.textContent()
-  await page.locator('.op-card').filter({ hasText: 'Reduce points' }).locator('select').selectOption({ index: 1 }).catch(() => {})
-  await page.locator('.op-card').filter({ hasText: 'Reduce points' }).getByRole('button', { name: 'Apply' }).click()
-  await page.getByRole('button', { name: 'Accept', exact: true }).click({ timeout: 3000 }).catch(() => {})
+  const reduce = page.locator('.op-card').filter({ hasText: 'Reduce points' })
+  await reduce.getByRole('combobox', { name: /^mode/ }).selectOption('decimate')
+  await reduce.getByRole('button', { name: 'Apply' }).click()
+  await page.getByRole('button', { name: 'Accept', exact: true }).click()
   await expect(points).not.toHaveText(before!)
 
   // In a text field, Ctrl+Z belongs to the field.

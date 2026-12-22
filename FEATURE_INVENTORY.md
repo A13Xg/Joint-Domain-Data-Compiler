@@ -178,6 +178,19 @@ Always present; tabs enabled/disabled by state:
 - **"Preview repairs" checkbox** — tooltip "Draw original & proposed repair on one frame, apply nothing until Accept"; toggles repair-gate gating (session-only, not persisted)
 - **"Restore original" button** — with dynamic title; opens ConfirmDialog; resets to original import, clears operation history
 
+### Presets, auto-suggestions and fixes (every card)
+- **Preset fields** — every threshold is a select of three progressive presets with their values (e.g. "Strict ≈ 2.5 σ / Moderate ≈ 3 σ / Relaxed ≈ 4 σ", "Small / Medium / Large", "Light / Moderate / Heavy") plus **"Custom value…"**, which reveals a text box validated inline (empty, non-numeric, out-of-range and non-integer entries are rejected, never coerced to 0) and shows the nearest tier ("≈ Moderate")
+  - Tiers are computed per dataset from its **platform** and its own median sample interval (Δt) and step length (`src/core/platform/presets.ts`)
+  - The **suggested** tier is marked "(suggested)" in the list; while the value in use is the suggestion (or a value a fix pre-filled) the control is outlined with a violet **glow** and shows a **wand** icon whose tooltip says why it was suggested
+  - **"?" help tooltip** on every preset field, motion-profile picker, duplicate policy, interpolation, shift-time and offset-elevation field: what the number means with worked examples (σ, ε, α, θ turn rate, Δt, decimal places ≈ metres)
+  - Presets re-seed to the new suggestions when the active dataset or its platform changes
+- **Motion profile pickers** default to the dataset platform's profile (wand + glow while selected); options: Person, Ground vehicle, Marine, Fast aircraft, Slow aircraft, Helicopter, None (vector-only)
+- **Recommended repair order** (`<details>`, open) — checklist for the dataset's platform: Drop invalid → Drop untimed → Sort → De-jitter → Repair outliers → Fill gaps → Derive kinematics, each with a live status badge (✓ done / ! needed / ? check / · optional), a detail ("12 untimed", "3 gap(s) over 15 s") and a **"Go →"** button that scrolls to and highlights that card with presets applied
+- **"Needs first" notice** inside De-jitter, Drop outliers (when reconstructing), Fill gaps and Resample to fixed rate when a prerequisite is unmet (invalid coordinates, untimed points, out-of-order or duplicate timestamps), with one **fix button** per prerequisite ("Drop 12 untimed point(s) →", "De-jitter timestamps (nudge) →")
+- **Focused card** — a card opened by a fix/remedy/Go button glows, shows the wand in its title and the reason it was opened; its suggested values are pre-filled and wand-marked
+- **Next-steps banner** — after an Apply, names what the change set up (e.g. "Fill 2 new gap(s) →" with the gap threshold Track Health uses, "Re-derive kinematics →"); after a blocked Apply, lists the prerequisites with fix buttons; "Dismiss"
+- **Report tiers** — each Apply records how every tiered parameter was chosen ("Moderate ≈ 15 s" or "Custom 7 s ≈ Moderate") beside the operation record; the HTML report prints them
+
 ### Operation History & Named Recipes
 - **"Operation history (N)" `<details>`** — lists last 20 ops reverse-chrono with time + summary; flags non-replayable entries
 - **"Replay verified history" button** — replays all history against retained original snapshot; disabled + shows reason if no source
@@ -191,38 +204,42 @@ Always present; tabs enabled/disabled by state:
 ### OpGroup: Validity & Structure
 1. **Sort by time** — Apply button; orders points chronologically; untimed last
 2. **Swap lat/lon** — Apply / Apply to range button
-3. **Drop invalid** — removes points outside valid lat/lon ranges (full dataset only)
-4. **De-jitter timestamps** — duplicate policy select (nudge +ε / drop / average); ε(ms) field; Apply / Apply to range
+3. **Drop invalid coordinates** — removes points whose lat/lon is missing or out of range (full dataset only). Does **not** remove untimed points
+4. **Drop untimed points** — removes points with no timestamp (e.g. CSV rows whose time would not parse); description shows the live untimed count; Apply disabled when there are none (full dataset only). Registered operation `drop-untimed`
+5. **De-jitter timestamps** — duplicate policy select (nudge +ε / drop / average); ε(ms) preset field; Apply / Apply to range. Average merges along the short arc (antimeridian- and heading-safe)
    - drop/average cannot be scoped; Apply button disabled when scoped + non-nudge
-5. **Clip to time window** — start/end ISO or epoch fields; "untimed points" select (keep/drop); Apply button
+6. **Clip to time window** — start/end ISO or epoch fields; "untimed points" select (keep/drop); Apply button
    - Disabled when no time bounds; blank fields fall back to selection/full bounds
 
 ### OpGroup: Outliers & Smoothing
-1. **Drop outliers** — channel checkboxes (position/elevation/speed); window, σ, motion profile (Aircraft/Ground/Marine/None); "reconstruct" checkbox; context points field
-   - Reconstruct disabled + forced off if any point untimed
+1. **Drop outliers** (operation v3) — channel checkboxes (position/elevation/speed); window, σ presets; motion profile; "reconstruct" checkbox; context points preset
+   - Detection is iterated to a fixed point (worst point of each cluster replaced by its neighbours' prediction, neighbourhood re-scored, ≤ 25 passes) so a re-scan after the repair finds nothing new at the same spot; summary says "converged in N passes" or that the pass cap was hit
+   - Reconstruction refits **only the channels that tripped** (an elevation spike gets a new elevation, not a new position) and is gated only on the dimensions it changed; acceleration and turn rate are judged over ≥ 1 s
+   - Reconstructed points keep their existing quality flags plus `interpolated` and `outlier_reconstructed`; derived channels on them are marked stale
+   - Reconstruct disabled + forced off if any point untimed; warning when removing instead ("opens gaps")
    - Apply disabled unless channel selected
    - Supports selected-range scope (detection uses full track)
 2. **Elevation filter** — mode select (rolling median / EMA / Hampel); mode-specific fields; Apply / Apply to range
-3. **Smooth** — window field; position/elevation checkboxes; Apply / Apply to range
+3. **Smooth** — window preset; position/elevation checkboxes; Apply / Apply to range. Changed points flagged `smoothed`; summaries report the effective window when an even value widens it
    - Apply disabled unless at least one channel checked
 
 ### OpGroup: Density & Precision
-1. **Reduce points** — mode select (dedupe / decimate / simplify); mode-specific numeric field; Apply button (full dataset only)
+1. **Reduce points** — mode select (dedupe / decimate / simplify); mode-specific preset field; Apply button (full dataset only). Simplify unwraps longitude so dateline-crossing tracks simplify correctly
 2. **Round precision** — coordinate decimals, elevation checkbox + decimals, numeric channels checkbox + decimals; Apply / Apply to range
 
 ### OpGroup: Resampling & Gaps
-1. **Resample to fixed rate** — rate (Hz) field; interpolation select (linear / step); "skip large gaps" checkbox + field; Apply button with progress + Cancel while running (Web Worker)
-   - Full dataset only
-2. **Resample by distance** — interval (m) field; Apply button; Fritsch–Carlson monotone cubic (full dataset only)
-3. **Fill gaps** — gap threshold, sample interval, context points, motion profile; Apply button
+1. **Resample to fixed rate** (operation v2) — rate (Hz) preset (Sparse / Native / Dense from the track's Δt); interpolation select (linear / step); "skip large gaps" checkbox + max-gap preset; Apply button with progress + Cancel while running (Web Worker)
+   - Full dataset only; integer-millisecond grid; heading-type channels interpolated across 0°/360°; a value present on only one side of an interval is not carried across it; warns with the number of untimed points discarded and grid samples skipped
+2. **Resample by distance** — interval (m) preset; Apply button; Fritsch–Carlson monotone cubic (full dataset only); keeps declared channel definitions; warns when elevation is dropped
+3. **Fill gaps** — gap threshold, sample interval, context points presets (threshold suggested = the gap Track Health grades against; interval suggested = native Δt), motion profile; Apply button
    - Full dataset only; requires strictly increasing timestamps
    - Apply disabled when sample interval > gap threshold
    - Inserted points flagged "interpolated"; fills skipped if motion profile violated
 
 ### OpGroup: Derive
 1. **Derive kinematics** — Apply button; computes distance, speed, heading, turn rate, accel, sample timing (full dataset only)
-2. **Shift time** — seconds field; Apply button
-3. **Offset elevation** — meters field; Apply button
+2. **Shift time** — seconds field with help tooltip; Apply button (full dataset only)
+3. **Offset elevation** — meters field with help tooltip; Apply button (full dataset only)
 4. **Declare references** — altitude reference (MSL/HAE/AGL/PRESSURE/UNKNOWN) and time reference (UTC/GPS/TAI/LOCAL/UNKNOWN) selects, seeded from the dataset and re-seeded when it changes; Apply disabled until something differs. Registered operation `declare-references`: recorded, undoable, replayable, fuzz-covered params. Relabels only — never converts values; relabelling an already-declared reference warns that nothing was converted. Unblocks Compare/3D/Fusion compatibility
 ### Repair Gate Logic
 - With "preview repairs" on + visualizable diff → RepairPreviewDialog, destructive ConfirmDialog never shown for that run
@@ -473,6 +490,12 @@ All read-only by default; editable text inputs when unlocked:
 
 ## Part 11: Visualization: Track Health Panel
 
+### Platform
+- **Platform select** in the header — Person, Ground vehicle, Boat, Fast plane (fighter), Slow plane (tanker / ISR), Helicopter, Unconstrained; the detected platform is marked "(detected)" and, while the platform is still the auto-detected one, the select glows with the wand (tooltip: confidence and evidence)
+  - Changing it records the choice on the dataset (not an undo step; saved with the project) and re-scans with that platform's thresholds
+  - Projects saved before platforms existed show "Not set — aircraft defaults" and keep the historical thresholds until a platform is chosen
+- **"?" help** — what the platform controls
+
 ### Health Score
 - **Health score badge** — numeric score + label ("Excellent"/"Good"/"Fair"/"Poor"), colored by band (≥90 green, ≥75 blue, ≥60 amber, else red)
   - Shown only when scan status `ready` and `report.status === 'scored'` with non-null score
@@ -483,18 +506,22 @@ All read-only by default; editable text inputs when unlocked:
 - **Skeleton loading** — 6 placeholder check rows while scanning and no report yet
 - **Scan error** — "Scan failed: {error}" + "Retry" button
 - **Blocked state** — "Unreliable — cannot score" + blocking reason
-- **Unscoreable state** — "Not enough data to score" / "No weighted check could run against this track."
+- **Unscoreable state** — "Not enough data to score" / "No weighted check could run against this track."; or "No scored checks remain" when every scorable check is overridden or N/A
+- **Override note** — "{n} failed check(s) overridden and excluded from the score; the other checks keep their weights"
 
 ### Per-Check Rows
-- Badge "Pass" / "Fail" / "N/A"
+- Badge "Pass" / "Fail" / "N/A" / "Overridden"
 - Check label
-- Points: "{awarded}/{weight}" or "gate" or "—"
+- Points: "{awarded}/{weight}" or "gate" or "—" (overridden: "—")
+- Checks: Schema / Parse (gate; live invalid-coordinate and untimed counts, then "Import notes" that describe the original file and may already be resolved), Altitude Profile (fixed-wing only), Speed Envelope (platform band), Time Order & Span (also reports duplicate and untimed timestamps), Outliers (iterative, platform turn rate), Stagnant (platform radius/duration), **Gaps / Continuity** (new, weight 10: dropouts longer than the larger of the platform allowance and 3 × Δt; fails when > 2% of the span is lost; listed only when a platform is set), GPS Fix Quality (informational)
+- **Override…** (failed, weighted checks only) — reveals a confirmation checkbox ("I have reviewed this failure and want it excluded from the score…") and **Confirm override** (disabled until checked) / Cancel. An overridden check stays visible with its findings, is excluded from the score like N/A, and is listed in the HTML report. **Restore to score** undoes it
 - Summary text
 - Optional detail bullet list
 
 ### Repair & Drill-Down
-- **Repair flagged points button** — runs drop-outliers/reconstruction with same detector thresholds; only for `outlier` check when `status === 'fail'` and flagged
-- **Repair helper text** — explains method (reconstruct with Aircraft profile at scan thresholds) OR (removal if untimed points exist); "Undoable."
+- **Repair flagged points button** — runs drop-outliers reconstruction at the scan's thresholds and the platform's motion profile, through the Accept/Revert preview; shown whenever the outlier check has flags. If untimed points or non-increasing times block reconstruction it no longer falls back to removal: a toast names the blocker and the Transform tab opens at the fix
+- **Repair helper text** — explains the method (refit only tripped channels, at the platform profile and scan thresholds)
+- **Fix in Transform → buttons** — one per remedy a check reports (Drop invalid, Drop untimed, Sort by time, De-jitter, Fill gaps with the scan's own gap threshold and native Δt), each with a one-line reason; opens the Transform tab at that card with the presets pre-filled and wand-marked
 - **Flag chips** — button per flag (label = flag.label); `title="Show on map"` or `"Show on chart"`
   - Drill-down: selects flagged point/range in selection state, switches to Map or Charts tab
 - **Meta footer** — "{n} points", "{n} warning(s)" (warning count only if > 0)
@@ -504,6 +531,14 @@ All read-only by default; editable text inputs when unlocked:
 - Auto-triggers on dataset identity change (debounced zero-delay timer)
 - Cancels superseded runs
 - Exposes `rescan()` for button clicks
+
+---
+
+### Import Summary Card (`src/ui/ImportSummaryCard.tsx`)
+- Floating, **non-modal** card (bottom-right, no backdrop or focus trap) after each user file import (CSV, GPX, GeoJSON, KML/KMZ, NMEA, GPB, EAG, P5); queued one per file ("N more waiting"); not shown for project restore, Fusion, Notional smoothing, P5 rebuild or overlay-as-track
+- Shows: start, stop, elapsed, point count, median sample interval, untimed count and invalid count (when > 0)
+- **"What is it?"** platform select, pre-selected by detection with wand + glow (tooltip: confidence and evidence); low-confidence guesses say so
+- **Confirm** records the platform as the user's; **Later** keeps the auto-detected platform (changeable in Track Health)
 
 ---
 
@@ -519,6 +554,7 @@ All read-only by default; editable text inputs when unlocked:
 
 ### StatsPanel (read-only report)
 - **Metric cards** — "Points", "Valid coords", "Distance", "Duration", "Avg rate", "Max speed", "Elev gain", "Elev range"
+- **Import platform confirmation card** — queued after file imports on Overview; Confirm records the selection, Later retains detection. Hidden on other tabs without discarding the queue.
 - **Import summary** (if `dataset.metadata.source` exists) — file, accepted/warnings, checksum (sha256 truncated + full in title), parser, references
 - **Bookmarks section:**
   - Heading "Bookmarks (n)"

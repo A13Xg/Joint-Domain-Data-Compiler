@@ -81,7 +81,7 @@ export function ComparisonPanel({ datasets, activeId, workspace, onWorkspaceChan
         closest: stats.minRangeMeters === undefined ? undefined : samples[ranges.indexOf(stats.minRangeMeters)],
         meanAlongTrack: alongTrack.length > 0 ? mean(alongTrack) : undefined,
         meanCrossTrack: crossTrack.length > 0 ? mean(crossTrack) : undefined,
-        maxCrossTrack: crossTrack.length > 0 ? Math.max(...crossTrack.map((value) => Math.abs(value))) : undefined,
+        maxCrossTrack: crossTrack.length > 0 ? crossTrack.reduce((max, value) => Math.max(max, Math.abs(value)), 0) : undefined,
         drift,
       }
     } catch (error) {

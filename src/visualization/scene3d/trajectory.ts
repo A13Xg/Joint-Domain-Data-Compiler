@@ -132,9 +132,15 @@ function computeBounds(vertices: readonly Trajectory3dVertex[]): Trajectory3dBou
 }
 
 function computeColorRange(vertices: readonly Trajectory3dVertex[]): { min: number; max: number } | undefined {
-  const values = vertices.map((vertex) => vertex.colorValue).filter((value): value is number => value !== undefined)
-  if (values.length === 0) return undefined
-  return { min: Math.min(...values), max: Math.max(...values) }
+  let min = Infinity
+  let max = -Infinity
+  for (const vertex of vertices) {
+    const value = vertex.colorValue
+    if (value === undefined) continue
+    min = Math.min(min, value)
+    max = Math.max(max, value)
+  }
+  return min === Infinity ? undefined : { min, max }
 }
 
 function numericChannel(point: TrackPoint, channelId: string | undefined): number | null {

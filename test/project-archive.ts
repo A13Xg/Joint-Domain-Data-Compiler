@@ -174,6 +174,26 @@ const badOperationVersion = JSON.parse(serializeProjectArchive(replayArchive)) a
 badOperationVersion.histories[dataset.id]!.past[0]!.operation!.operationVersion = 99
 assert.throws(() => parseProjectArchive(JSON.stringify(badOperationVersion)), /operation version mismatch/)
 
+// Explicitly obsolete operations can no longer be replayed; only their undo
+// history is lost, not the validated current full snapshot.
+const firstResample = executeOperation(dataset, 'resample-fixed-rate', { rateHz: 2, interpolation: 'linear' })
+const secondResample = executeOperation(firstResample.dataset, 'resample-fixed-rate', { rateHz: 4, interpolation: 'linear' })
+const oldManifest = buildProjectManifest({
+  datasets: [secondResample.dataset], activeDatasetId: dataset.id, activeTab: 'transform',
+  selection: EMPTY_WORKSPACE_SELECTION, applicationVersion: '0.9.6',
+  operationRecords: { [dataset.id]: [firstResample.record, secondResample.record] },
+})
+const oldArchive = createProjectArchive({
+  manifest: oldManifest, datasets: [secondResample.dataset],
+  histories: { [dataset.id]: { past: [dataset, firstResample.dataset], future: [] } },
+})
+const oldPersisted = JSON.parse(serializeProjectArchive(oldArchive)) as { histories: Record<string, { past: Array<{ operation?: { operationVersion: number } }> }> }
+oldPersisted.histories[dataset.id]!.past[0]!.operation!.operationVersion = 1
+const oldRestored = parseProjectArchive(JSON.stringify(oldPersisted))
+assert.equal(JSON.stringify(oldRestored.datasets[0]), JSON.stringify(secondResample.dataset))
+assert.deepEqual(oldRestored.histories[dataset.id], { past: [], future: [] })
+
+
 // --- Map overlay state through the full archive round trip ---
 
 const bundledOverlay: MapOverlay = {

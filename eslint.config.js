@@ -22,17 +22,6 @@ export default defineConfig([
       globals: globals.browser,
       parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname },
     },
-    rules: {
-    },
-  },
-  {
-    files: ['src/App.tsx'],
-    rules: {
-      '@typescript-eslint/no-unused-vars': [
-        'error',
-        { varsIgnorePattern: '^(analyzeRawRows|carryMapping)$' },
-      ],
-    },
   },
   // The main process, preload, and build/release scripts were previously
   // outside every config block, so nothing in electron/ or scripts/ was linted

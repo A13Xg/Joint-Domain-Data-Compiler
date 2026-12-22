@@ -249,6 +249,11 @@ function validateOperationRecord(value: unknown, recipeId: string): asserts valu
   if (!Array.isArray(value.warnings) || !value.warnings.every((warning) => typeof warning === 'string')) {
     throw new Error(`Recipe ${recipeId} operation.warnings must be a string array`)
   }
+  if (value.paramTiers !== undefined) {
+    if (!isRecord(value.paramTiers) || !Object.values(value.paramTiers).every((label) => typeof label === 'string')) {
+      throw new Error(`Recipe ${recipeId} operation.paramTiers must map parameter names to strings`)
+    }
+  }
   if (value.scope !== undefined) {
     if (!isRecord(value.scope)) throw new Error(`Recipe ${recipeId} operation.scope must be an object`)
     validateRange(value.scope.indexRange, `Recipe ${recipeId} operation.scope.indexRange`)

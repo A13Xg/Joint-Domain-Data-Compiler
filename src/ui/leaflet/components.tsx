@@ -25,37 +25,33 @@ export function MapContainer({ center, zoom, className, scrollWheelZoom = true, 
   const [initial] = useState(() => ({ center, zoom, scrollWheelZoom }))
   const [map, setMap] = useState<LeafletMap | null>(null)
   const instance = useRef<LeafletMap | null>(null)
-  // Created once per component, however often React calls the ref: React 19's
-  // development StrictMode calls it again on the same element, and a second
-  // L.map() there throws.
+  // React may disconnect effects and refs on a StrictMode or Suspense
+  // remount without removing the container. Disposing a still-connected map
+  // leaves the reconnected children with a dead Leaflet instance.
+  const retire = useCallback((candidate: LeafletMap) => {
+    // Give descendant effect cleanups (layers, resize observer) a chance to
+    // run, and only tear down a map whose DOM container has actually left.
+    setTimeout(() => {
+      if (candidate.getContainer().isConnected || removedMaps.has(candidate)) return
+      removedMaps.add(candidate)
+      candidate.remove()
+      if (instance.current === candidate) instance.current = null
+    }, 0)
+  }, [])
   const attach = useCallback((node: HTMLDivElement | null) => {
-    if (node === null || instance.current) return
+    if (node === null) {
+      if (instance.current) retire(instance.current)
+      return
+    }
+    if (instance.current?.getContainer() === node) return
+    if (instance.current) retire(instance.current)
     const created = L.map(node, { ...(initial.center === undefined ? {} : { center: initial.center }), zoom: initial.zoom, scrollWheelZoom: initial.scrollWheelZoom })
     instance.current = created
     setMap(created)
-  }, [initial])
-  // Removed in a passive effect, as react-leaflet did, not in a ref cleanup. A
-  // ref cleanup runs earlier, in the commit itself, which left a window where
-  // the children's observers and listeners still acted on a removed map
-  // (MapView's ResizeObserver threw "_leaflet_pos" there). Here the removal
-  // shares a flush with the children's own cleanups. Keyed on `map`, so
-  // StrictMode's simulated unmount, which runs before the map is in state,
-  // never removes it.
-  //
-  // Removal is idempotent. Under development StrictMode the simulated remount
-  // can run a map's cleanup, build a replacement on the same element (via the
-  // ref), and then run the first map's re-registered cleanup again; a second
-  // remove() on a container that now belongs to another map throws "Map
-  // container is being reused by another instance" and took the map UI down.
+  }, [initial, retire])
   useEffect(() => {
-    if (!map) return
-    return () => {
-      if (removedMaps.has(map)) return
-      removedMaps.add(map)
-      map.remove()
-      if (instance.current === map) instance.current = null
-    }
-  }, [map])
+    if (map) return () => retire(map)
+  }, [map, retire])
   return (
     <div ref={attach} className={className}>
       {map && <MapContext.Provider value={map}>{children}</MapContext.Provider>}
