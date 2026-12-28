@@ -1,6 +1,8 @@
 name: Release
 
-# Builds and publishes Linux and Windows on a `v*` version tag.
+# Builds and publishes Linux and Windows for a `v*` version tag. Start it by hand
+# on the tag ci.yml created; that tag cannot start it (see CONTRIBUTING.md). A `v*`
+# tag pushed by a person does start it.
 #
 # macOS is deliberately NOT on that automatic path: macOS runners bill at 10x
 # on GitHub Free, which makes an unattended mac build by far the most expensive

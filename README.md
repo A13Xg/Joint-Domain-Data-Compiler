@@ -238,7 +238,7 @@ still requires owner-provided credentials.
 | `ci.yml` ("Quality Gates") | Every push/PR to `main` (code changes only), or manual dispatch | Lint, the full regression suite, a web build, the app-health check, and a runtime dependency audit. Also tags `main` for release on a version bump and prunes old workflow runs after a push. |
 | `codeql.yml` | Push/PR to `main`, weekly schedule, or manual dispatch | Static security analysis (CodeQL) of the TypeScript/JavaScript source. |
 | `dependency-review.yml` | Pull requests to `main` | Flags dependencies a PR adds or changes that carry a known high-severity vulnerability or an incompatible license. |
-| `release.yml` | A `v*` tag, or manual dispatch | Packages Linux + Windows (and macOS, opt-in) into one GitHub release. This is the workflow a version-bump tag from `ci.yml` starts. |
+| `release.yml` | Started by hand on the version tag, or a `v*` tag pushed by a person | Packages Linux + Windows (and macOS, opt-in) into one GitHub release. The tag `ci.yml` creates does not start it. |
 | `release-linux.yml` / `release-windows.yml` / `release-macos.yml` | Their own tag prefix (`linux-v*`, `win-v*`, `mac-v*`), or manual dispatch | Publish a single platform into an existing (or new) `v<version>` release — for a hotfix on one platform without rebuilding the others. |
 | `prune-runs.yml` | Manual dispatch only | One-off sweep of Actions run history across every workflow; the per-workflow prune above handles ongoing housekeeping. |
 
@@ -250,7 +250,7 @@ fails the build if one drifts back to a floating ref.
 
 Versions and the release procedure are described in
 [`CONTRIBUTING.md`](CONTRIBUTING.md#versions-and-releases). `package.json` holds the version; a minor
-or major bump on `main` is tagged automatically and starts a release.
+or major bump on `main` is tagged automatically, and the release is then started by hand.
 
 ## Testing
 

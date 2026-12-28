@@ -58,15 +58,22 @@ README's two platform badges, which are pinned to a release tag.
 - **Patch** goes up by itself on every commit, through `githooks/pre-commit`.
 - **Minor or major** is changed by hand when you want a release: edit `package.json`, reset the patch
   to `0`, and point the README badges at the new tag. `test/release-integrity.ts` fails if they differ.
-- **CI does the rest.** When that commit reaches `main`, `ci.yml` creates the `v<version>` tag, which
-  starts `release.yml`. A patch-only commit never releases.
+- **CI adds the tag.** When that commit reaches `main` and passes, `ci.yml` creates the `v<version>`
+  tag. A patch-only commit is never tagged.
+- **You start the release.** Tagging does not start it: GitHub ignores tags pushed by its own CI. Once
+  the tag exists, open **Actions → Release → Run workflow** and choose the `v<version>` **tag**, not
+  `main`. Or run:
+
+  ```bash
+  gh workflow run release.yml --ref v<version>
+  ```
 
 If the hook cannot run, use `node scripts/bump-patch-version.mjs`.
 
 After a release:
 
-1. Check that the Linux and Windows builds finished. Run *Release (macOS)* by hand if you need it;
-   it is not automatic because its runners cost ten times as much.
+1. Check that the Linux and Windows builds finished. macOS is left out unless you tick *Also
+   build macOS* or run *Release (macOS)*, because its runners cost ten times as much.
 2. Verify `SHA256SUMS.txt`, the SBOMs and the provenance attestations.
 3. Review the notes before announcing.
 

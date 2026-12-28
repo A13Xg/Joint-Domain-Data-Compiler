@@ -87,10 +87,11 @@ jobs:
 
   # Tags main with `v<version>` the moment a commit changes package.json's
   # major or minor version component -- the "manual change by the dev" step
-  # in the versioning scheme (see CONTRIBUTING.md). The tag push is what
-  # starts a release: release.yml triggers on `v*` tags, same as a tag pushed
-  # by hand. A patch-only commit (the pre-commit hook's auto-increment) never
-  # matches, so a release is still never built just because main moved.
+  # in the versioning scheme (see CONTRIBUTING.md). The tag does NOT start a
+  # release: GitHub starts no workflow for a tag pushed with GITHUB_TOKEN. That
+  # is kept on purpose, so releasing stays a manual step -- run release.yml on
+  # the new tag. A patch-only commit (the pre-commit hook's auto-increment)
+  # never matches, so it is not tagged at all.
   auto-tag-release:
     name: Tag release on version bump
     needs: [test]
