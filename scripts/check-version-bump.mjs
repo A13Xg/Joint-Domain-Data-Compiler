@@ -1,8 +1,7 @@
 // Decides whether a push to `main` should be auto-tagged for release.
 //
 // The policy: a release is never built just because main moved. It is built
-// only when asked for by hand (workflow_dispatch, or a person pushing a `v*`/
-// `win-v*`/`mac-v*`/`linux-v*` tag). This only decides whether CI creates the
+// only when a release workflow is started by hand. This only decides whether CI creates the
 // tag to release from, which it does when the developer deliberately bumps the
 // version's major or minor component -- the "manual change by the dev" step in
 // the versioning scheme described in CONTRIBUTING.md. A patch-only change (the

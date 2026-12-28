@@ -5,6 +5,11 @@ Versioning; release tags use the `vX.Y.Z` form.
 
 ## Unreleased
 
+### Changed
+
+- Desktop packages are built only when a release workflow is started by hand. Pushing a version tag no
+  longer starts one.
+
 ## 0.10.0 - 2026-12-28
 
 ### Added

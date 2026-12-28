@@ -2,7 +2,7 @@
 
 [![Quality Gates](https://github.com/A13Xg/Joint-Domain-Data-Compiler/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/A13Xg/Joint-Domain-Data-Compiler/actions/workflows/ci.yml)
 <!-- Platform badges are pinned to the release TAG, not to a branch: packaging runs
-     on `v*` tags, so a `branch=main` badge only ever sees stale manual runs and
+     on `v*` tags by hand, so a `branch=main` badge only ever sees stale manual runs and
      reads "failing" while every release is green. Bump the tag with package.json;
      test/release-integrity.ts fails if they drift. -->
 [![Windows package](https://img.shields.io/github/check-runs/A13Xg/Joint-Domain-Data-Compiler/v0.10.0?nameFilter=release%20%2F%20Package%20Windows&label=Windows%20v0.10.0)](https://github.com/A13Xg/Joint-Domain-Data-Compiler/releases/tag/v0.10.0)
@@ -238,13 +238,13 @@ still requires owner-provided credentials.
 | `ci.yml` ("Quality Gates") | Every push/PR to `main` (code changes only), or manual dispatch | Lint, the full regression suite, a web build, the app-health check, and a runtime dependency audit. Also tags `main` for release on a version bump and prunes old workflow runs after a push. |
 | `codeql.yml` | Push/PR to `main`, weekly schedule, or manual dispatch | Static security analysis (CodeQL) of the TypeScript/JavaScript source. |
 | `dependency-review.yml` | Pull requests to `main` | Flags dependencies a PR adds or changes that carry a known high-severity vulnerability or an incompatible license. |
-| `release.yml` | Started by hand on the version tag, or a `v*` tag pushed by a person | Packages Linux + Windows (and macOS, opt-in) into one GitHub release. The tag `ci.yml` creates does not start it. |
-| `release-linux.yml` / `release-windows.yml` / `release-macos.yml` | Their own tag prefix (`linux-v*`, `win-v*`, `mac-v*`), or manual dispatch | Publish a single platform into an existing (or new) `v<version>` release — for a hotfix on one platform without rebuilding the others. |
+| `release.yml` | Started by hand, on the version tag | Packages Linux + Windows (and macOS, opt-in) into one GitHub release. |
+| `release-linux.yml` / `release-windows.yml` / `release-macos.yml` | Started by hand, on the version tag | Publish a single platform into an existing (or new) `v<version>` release — for a hotfix on one platform without rebuilding the others. |
 | `prune-runs.yml` | Manual dispatch only | One-off sweep of Actions run history across every workflow; the per-workflow prune above handles ongoing housekeeping. |
 
 **No workflow builds a desktop package on an ordinary push.** `ci.yml` only lints, tests, and
 builds the *web* bundle — packaging (NSIS/AppImage/DEB/DMG) runs exclusively from the `release*`
-workflows above, which fire only on a tag or a manual dispatch. All GitHub Actions in every
+workflows above, which are only ever started by hand. All GitHub Actions in every
 workflow are pinned to an immutable commit SHA (never a moving tag); `test/release-integrity.ts`
 fails the build if one drifts back to a floating ref.
 

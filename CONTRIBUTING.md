@@ -60,8 +60,7 @@ README's two platform badges, which are pinned to a release tag.
   to `0`, and point the README badges at the new tag. `test/release-integrity.ts` fails if they differ.
 - **CI adds the tag.** When that commit reaches `main` and passes, `ci.yml` creates the `v<version>`
   tag. A patch-only commit is never tagged.
-- **You start the release.** Tagging does not start it: GitHub ignores tags pushed by its own CI. Once
-  the tag exists, open **Actions → Release → Run workflow** and choose the `v<version>` **tag**, not
+- **You start the release.** No push or tag ever builds a package. Once the tag exists, open **Actions → Release → Run workflow** and choose the `v<version>` **tag**, not
   `main`. Or run:
 
   ```bash
@@ -77,8 +76,8 @@ After a release:
 2. Verify `SHA256SUMS.txt`, the SBOMs and the provenance attestations.
 3. Review the notes before announcing.
 
-To rebuild one platform for an existing version, push `linux-v<version>`, `win-v<version>` or
-`mac-v<version>`. **Never move or delete a published tag.** Fix a bad release with a new version.
+To rebuild one platform for an existing version, run *Release (Linux)*, *Release (Windows)* or
+*Release (macOS)* on its `v<version>` tag. **Never move or delete a published tag.** Fix a bad release with a new version.
 
 ## License
 
