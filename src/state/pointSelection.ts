@@ -89,11 +89,9 @@ export function restorePointSelection(points: readonly TrackPoint[], pointIndex:
 }
 
 export function getSelectedPointIndex(points: readonly TrackPoint[]): number | null { return snapshot.points === points ? snapshot.pointIndex : null }
-export function getSelectedPoint(points: readonly TrackPoint[]): TrackPoint | null { return snapshot.points === points && snapshot.pointIndex !== null ? points[snapshot.pointIndex] ?? null : null }
 export function getHoveredPointIndex(points: readonly TrackPoint[]): number | null { return snapshot.points === points ? snapshot.hoverIndex : null }
 export function getSelectedRange(points: readonly TrackPoint[]): SelectedIndexRange | null { return snapshot.points === points ? snapshot.indexRange : null }
 export function getSelectedTimeRange(points: readonly TrackPoint[]): TimeRange | null { return snapshot.points === points ? snapshot.timeRange : null }
-export function getSelectedSegmentIds(points: readonly TrackPoint[]): string[] { return snapshot.points === points ? snapshot.segmentIds : [] }
 export function getSelectedIndexSet(points: readonly TrackPoint[]): number[] { return snapshot.points === points ? snapshot.indexSet : [] }
 
 function setDataset(points: readonly TrackPoint[]): void { snapshot = { points, ...EMPTY_STATE }; emit() }

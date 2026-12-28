@@ -1,7 +1,7 @@
 // .jddc-playback: a scoped profile of the project archive — entities + points,
 // no undo/redo history, no recipes/fusion/bookmarks. Reuses the existing
-// gzip-JSON archive codec wholesale (see docs/superpowers/specs/2026-09-27-jddc-suite-design.md
-// §11.1): no separate format, no separate validation boundary. `buildProjectManifest`
+// gzip-JSON archive codec wholesale (see Suite in
+// docs/DECISIONS.md): no separate format, no separate validation boundary. `buildProjectManifest`
 // is called with no recipes/fusionArtifacts/bookmarks input, so the manifest it
 // produces has none of those by construction — never pruned after the fact,
 // so there is nothing to accidentally leave dangling.

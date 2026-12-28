@@ -1,7 +1,7 @@
 // KML parser. Supports <LineString>/<Point> coordinates and Google's
 // <gx:Track> (paired <when> + <gx:coord>) used by Earth and many flight tools.
 import type { ParseResult, TrackPoint } from '../model'
-import { parseNumber } from '../format'
+import { parseIso, parseNumber } from '../format'
 
 export function parseKml(text: string): ParseResult {
   const warnings: string[] = []
@@ -44,8 +44,8 @@ export function parseKml(text: string): ParseResult {
       if (ele !== null) point.ele = ele
       const when = whens[i]?.textContent?.trim()
       if (when) {
-        const ms = Date.parse(when)
-        if (!Number.isNaN(ms)) point.time = ms
+        const ms = parseIso(when)
+        if (ms !== null) point.time = ms
       }
       points.push(point)
     }

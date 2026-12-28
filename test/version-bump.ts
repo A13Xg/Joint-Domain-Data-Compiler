@@ -1,6 +1,6 @@
 // Versioning automation: the pre-commit patch auto-increment and the CI
 // auto-tag decision. See scripts/bump-patch-version.mjs, scripts/check-version-bump.mjs,
-// and CONTRIBUTING.md's "Versioning" section for the policy these implement.
+// and CONTRIBUTING.md's "Versions and releases" section for the policy these implement.
 import { execFileSync } from 'node:child_process'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'

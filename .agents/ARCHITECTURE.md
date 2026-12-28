@@ -1,6 +1,6 @@
 # JDDC Architecture — How It Works
 
-`ONBOARDING.md` describes **what** JDDC does. This document describes **how** it does it:
+`ONBOARDING.md` covers setup. This document describes **how** JDDC works:
 the data model everything else is built on, the layers data moves through, and the
 invariants you must not break while changing any of it.
 
@@ -13,16 +13,16 @@ source; when they disagree, the source wins and this file is the bug.
 
 JDDC is an **N-to-M conversion and analysis matrix**, not a pipeline.
 
-Any of 7 input formats is normalized into one internal `Dataset`. Every transform,
+Any of 8 input formats is normalized into one internal `Dataset`. Every transform,
 analysis, visualization, and exporter consumes that same `Dataset`. That single
 decoupling is the reason adding a parser does not touch exporters, and adding an
 exporter does not touch parsers.
 
 ```
                        ┌──────────────────────────┐
- CSV  GPX  GeoJSON     │                          │     GPX  CSV  GeoJSON
- KML  NMEA  GPB  EAG ─▶│   Dataset / TrackPoint   │──▶  KML  GPB  HTML report
-                       │  (the ONLY shared shape) │
+ CSV  GPX  GeoJSON     │                          │     GPX  CSV  GeoJSON  KML
+ KML  NMEA  GPB  EAG ─▶│   Dataset / TrackPoint   │──▶  EAG  GPB  P5
+ P5                    │  (the ONLY shared shape) │     HTML / PDF report
                        └──────────────────────────┘
                           ▲                    │
                           │                    ▼
@@ -121,8 +121,7 @@ windows never touch). Both apps derive missing `standard-kinematics` channels
 on load via `ensureKinematicsChannels` (§10 below) rather than assuming the
 Workbench already computed them, and share one pairwise range/bearing/
 closure-rate helper (`src/core/analytics/pairwise.ts`) rather than each
-re-implementing it. See `docs/superpowers/specs/2026-09-27-jddc-suite-design.md`
-for the full design and §11 for corrections made during implementation.
+re-implementing it. See [`docs/DECISIONS.md`](../docs/DECISIONS.md) for why.
 
 ---
 
@@ -148,7 +147,8 @@ renderer memory mid-parse:
 | `unknown` | 50 MB | 500,000 |
 
 Extension detection is a *hint*; content sniffing is the check. A `.txt` file may be
-CSV or EAG TSPI, and `resolveTextFormat` disambiguates by content.
+CSV or EAG TSPI, and `resolveTextFormat` disambiguates by content. A `.gpb` file may be JDDC's
+own container or a FalconView recording, told apart by header; see [`docs/GPB.md`](../docs/GPB.md).
 
 **CSV is the exception to automatic import.** It routes through an interactive
 mapping step (`MappingPanel`) because column semantics are ambiguous and silent
@@ -219,8 +219,8 @@ that cancellation is genuine (work actually stopped mid-flight, not run to compl
 `invalid-coordinate`, `duplicate-timestamp`, `gap`, `coordinate-jump`,
 `elevation-spike`, `elevation-flatline`.
 
-Detected **once** and shared across every view, so no two panels can disagree about
-what is wrong with the data. Helpers map events onto an index or time range
+Every view uses this one detector. Map and 3D pass their own gap setting, so the gaps they mark
+can differ from the other panels. Helpers map events onto an index or time range
 (`eventsOverlappingIndexRange`, `eventsOverlappingTimeRange`) so panels can highlight
 without re-detecting.
 
@@ -275,24 +275,24 @@ entries are rejected and regenerated, never used as-is.
 ### Where bundled overlays come from
 
 `KML-KMZ/` is one directory reached three different ways, because the browser has no
-filesystem and the Windows installer must stay small:
+filesystem:
 
 | Build | Source of the overlay files | Wired by |
 |---|---|---|
 | Dev (web and desktop) | the repo directory itself | vite middleware / `kmlSeedDirectory()` |
 | Web build | `dist/kml-library/` over HTTP | `jddc-bundled-kml-library` in `vite.config.ts` |
-| Linux package | `resources/kml-seed` | `build.linux.extraResources` → `electron/kml-seed.cjs` |
-| Windows package | not bundled; fetched on demand | `REMOTE_KML_OVERLAYS` in `electron/main.cjs` |
+| Desktop packages | `resources/kml-seed` | each platform's `extraResources` → `electron/kml-seed.cjs` |
+| Desktop, if the file is still missing | downloaded | `REMOTE_KML_OVERLAYS` in `electron/main.cjs` |
 
-`build.files` carries a `!dist/kml-library/**` negation so the web build's copy never reaches
-an installer. `App.tsx` draws any overlay named in `BUNDLED_KML_SEED_NAMES` after first paint,
+`build.files` carries a `!dist/kml-library/**` negation so an installer never holds the web
+build's second copy. `App.tsx` draws any overlay named in `BUNDLED_KML_SEED_NAMES` after first paint,
 but only into a session that has no overlays of its own — a restored project always wins.
 
 ---
 
 ## 9. Persistence
 
-`.jddc-project` is a ZIP with an embedded JSON manifest, currently
+`.jddc-project` is a gzip-compressed JSON archive with a manifest, currently
 **schema version 2**. `src/persistence/project/migrations.ts` is a sequential
 migration engine: each `SchemaMigrator` declares `fromVersion` → `toVersion` and they
 chain. A project saved by a *newer* app version fails with a clear message instead of
@@ -389,8 +389,8 @@ has a schema.
 ## 12. Verifying a change
 
 ```bash
-npm run check:all     # lint + 111 test harnesses + build + app health
-npm run check:e2e     # 10 Playwright workflow tests (needs chromium)
+npm run check:all     # lint + test harnesses + build + app health
+npm run check:e2e     # main Playwright workflows (needs chromium)
 npm run check:full    # check:all + check:e2e (desktop smoke still needs build:desktop:*)
 npx tsc -b            # types only, fastest feedback
 ```

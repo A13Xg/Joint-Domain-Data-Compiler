@@ -20,13 +20,19 @@
 // "satellites used in the fix solution" and is stored under a different
 // channel key (`sat_in_view`, not `sat`) so it can never silently overwrite
 // or be mistaken for the value the GPS fix-quality check reads.
+//
+// Receivers describe one fix with several sentences. GGA, RMC and GLL sentences
+// carrying the same time-of-day and the same position are that one fix, so they
+// become one point: GGA supplies altitude and quality, RMC the date, speed and
+// course; GLL adds nothing of its own.
+// The date matters — RMC follows its GGA, so until it arrives the GGA only has
+// the PREVIOUS fix's date, which is wrong at midnight and absent on fix one.
 import type { ParseResult, TrackPoint } from '../model'
 
 const KNOTS_TO_MPS = 0.514444
 
 export function parseNmea(text: string): ParseResult {
   const warnings: string[] = []
-  const channelSet = new Set<string>()
   const points: TrackPoint[] = []
 
   let lastDate: { y: number; m: number; d: number } | null = null
@@ -34,6 +40,8 @@ export function parseNmea(text: string): ParseResult {
   let lastVtg: { headingDeg: number; speedMps: number } | null = null
   let lastGsa: { pdop: number | null; hdop: number | null; vdop: number | null } | null = null
   let lastSatellitesInView: number | null = null
+  /** The latest fix, while a sentence for the same instant could still complete it. */
+  let openFix: OpenFix | null = null
   let badChecksums = 0
   let lineNo = 0
 
@@ -63,69 +71,78 @@ export function parseNmea(text: string): ParseResult {
       const speed = num(fields[7])
       const heading = num(fields[8])
       if (lat !== null && lon !== null) {
-        const point: TrackPoint = { lat, lon }
+        const paired = joinFix(openFix, 'RMC', time, lat, lon)
+        const point: TrackPoint = paired ?? { lat, lon }
+        if (!paired) openFix = openFixFor(point, 'RMC', time)
         const ms = combineDateTime(lastDate, time)
         if (ms !== null) point.time = ms
-        const ext: Record<string, number> = {}
+        const ext: NonNullable<TrackPoint['ext']> = { ...point.ext }
+        // Anything here rode along from the previous fix's VTG. RMC measured this
+        // one; if it left speed or course blank, blank is the honest answer.
+        delete ext['speed_mps']
+        delete ext['heading_deg']
         if (speed !== null) {
           ext['speed_mps'] = speed * KNOTS_TO_MPS
-          channelSet.add('speed_mps')
         }
         if (heading !== null) {
           ext['heading_deg'] = heading
-          channelSet.add('heading_deg')
         }
         if (Object.keys(ext).length) point.ext = ext
-        points.push(point)
+        else delete point.ext
+        if (!paired) points.push(point)
       }
     } else if (type === 'GGA') {
       const time = nmeaTime(fields[1])
       const lat = nmeaCoord(fields[2], fields[3])
       const lon = nmeaCoord(fields[4], fields[5])
       if (lat !== null && lon !== null) {
-        const point: TrackPoint = { lat, lon }
+        const paired = joinFix(openFix, 'GGA', time, lat, lon)
+        const point: TrackPoint = paired ?? { lat, lon }
+        if (!paired) openFix = openFixFor(point, 'GGA', time)
         const alt = num(fields[9])
         if (alt !== null) point.ele = alt
         const ms = combineDateTime(lastDate, time)
         if (ms !== null) point.time = ms
-        const ext: Record<string, number> = {}
+        const ext: NonNullable<TrackPoint['ext']> = { ...point.ext }
         const sats = num(fields[7])
         const hdop = num(fields[8])
         const fix = num(fields[6])
-        if (sats !== null) { ext['sat'] = sats; channelSet.add('sat') }
+        if (sats !== null) { ext['sat'] = sats }
         // The fix's own HDOP always wins; GSA only fills a gap GGA left blank.
         const effectiveHdop = hdop !== null ? hdop : lastGsa?.hdop ?? null
-        if (effectiveHdop !== null) { ext['hdop'] = effectiveHdop; channelSet.add('hdop') }
-        if (fix !== null) { ext['fix_quality'] = fix; channelSet.add('fix_quality') }
+        if (effectiveHdop !== null) { ext['hdop'] = effectiveHdop }
+        if (fix !== null) { ext['fix_quality'] = fix }
         // GGA carries no course/speed of its own; a receiver logging GGA+VTG
         // (no RMC) still gets one, from the most recent VTG sentence.
-        if (lastVtg) {
+        // A paired RMC already supplied this fix's own values.
+        if (lastVtg && !openFix?.types.has('RMC')) {
           ext['speed_mps'] = lastVtg.speedMps
           ext['heading_deg'] = lastVtg.headingDeg
-          channelSet.add('speed_mps')
-          channelSet.add('heading_deg')
         }
-        addGsaGsvFields(ext, channelSet, lastGsa, lastSatellitesInView)
+        addGsaGsvFields(ext, lastGsa, lastSatellitesInView)
         if (Object.keys(ext).length) point.ext = ext
-        points.push(point)
+        if (!paired) points.push(point)
       }
     } else if (type === 'GLL') {
       const lat = nmeaCoord(fields[1], fields[2])
       const lon = nmeaCoord(fields[3], fields[4])
       if (lat !== null && lon !== null) {
-        const point: TrackPoint = { lat, lon }
-        const ms = combineDateTime(lastDate, nmeaTime(fields[5]))
+        const time = nmeaTime(fields[5])
+        const paired = joinFix(openFix, 'GLL', time, lat, lon)
+        const point: TrackPoint = paired ?? { lat, lon }
+        const ms = combineDateTime(lastDate, time)
         if (ms !== null) point.time = ms
-        const ext: Record<string, number> = {}
-        if (lastVtg) {
+        const ext: NonNullable<TrackPoint['ext']> = { ...point.ext }
+        // One that differs, often by carrying fewer decimals, must not come between the
+        // GGA and RMC of the same instant.
+        if (!paired && time && !(openFix && sameTime(openFix.time, time))) openFix = openFixFor(point, 'GLL', time)
+        if (lastVtg && !(paired && openFix?.types.has('RMC'))) {
           ext['speed_mps'] = lastVtg.speedMps
           ext['heading_deg'] = lastVtg.headingDeg
-          channelSet.add('speed_mps')
-          channelSet.add('heading_deg')
         }
-        addGsaGsvFields(ext, channelSet, lastGsa, lastSatellitesInView)
+        addGsaGsvFields(ext, lastGsa, lastSatellitesInView)
         if (Object.keys(ext).length) point.ext = ext
-        points.push(point)
+        if (!paired) points.push(point)
       }
     } else if (type === 'VTG') {
       const heading = num(fields[1])
@@ -152,7 +169,34 @@ export function parseNmea(text: string): ParseResult {
   }
   void lineNo
 
-  return { points, warnings, channels: Array.from(channelSet) }
+  // Read off the finished points: a value that rode along from VTG can be withdrawn
+  // when the fix's own RMC arrives, so collecting names along the way overstates them.
+  const channels = new Set<string>()
+  for (const point of points) for (const key in point.ext) channels.add(key)
+  return { points, warnings, channels: Array.from(channels) }
+}
+
+type FixSentence = 'GGA' | 'RMC' | 'GLL'
+type TimeOfDay = { h: number; m: number; s: number }
+interface OpenFix { point: TrackPoint; types: Set<FixSentence>; time: TimeOfDay }
+
+function openFixFor(point: TrackPoint, type: FixSentence, time: TimeOfDay | null): OpenFix | null {
+  return time ? { point, types: new Set([type]), time } : null
+}
+
+function sameTime(a: TimeOfDay, b: TimeOfDay): boolean {
+  return a.h === b.h && a.m === b.m && a.s === b.s
+}
+
+/** The open fix's point, if this sentence is another description of it. Anything short of an
+ *  exact match on time and position stays a separate point rather than being blended, and so
+ *  does a second sentence of the same type, which is a repeat in the source. */
+function joinFix(open: OpenFix | null, type: FixSentence, time: TimeOfDay | null, lat: number, lon: number): TrackPoint | null {
+  if (!open || !time || open.types.has(type)) return null
+  if (!sameTime(open.time, time)) return null
+  if (open.point.lat !== lat || open.point.lon !== lon) return null
+  open.types.add(type)
+  return open.point
 }
 
 function checksumOk(body: string, expectedHex: string): boolean {
@@ -185,14 +229,13 @@ function nonNegativeInt(value: string | undefined): number | null {
  *  fields with no GGA/GLL equivalent, so there is nothing here for a fix's own reading to
  *  ever be overwritten by. */
 function addGsaGsvFields(
-  ext: Record<string, number>,
-  channelSet: Set<string>,
+  ext: NonNullable<TrackPoint['ext']>,
   gsa: { pdop: number | null; hdop: number | null; vdop: number | null } | null,
   satellitesInView: number | null,
 ): void {
-  if (gsa?.pdop !== null && gsa?.pdop !== undefined) { ext['pdop'] = gsa.pdop; channelSet.add('pdop') }
-  if (gsa?.vdop !== null && gsa?.vdop !== undefined) { ext['vdop'] = gsa.vdop; channelSet.add('vdop') }
-  if (satellitesInView !== null) { ext['sat_in_view'] = satellitesInView; channelSet.add('sat_in_view') }
+  if (gsa?.pdop !== null && gsa?.pdop !== undefined) { ext['pdop'] = gsa.pdop }
+  if (gsa?.vdop !== null && gsa?.vdop !== undefined) { ext['vdop'] = gsa.vdop }
+  if (satellitesInView !== null) { ext['sat_in_view'] = satellitesInView }
 }
 
 // NMEA latitude/longitude are ddmm.mmmm / dddmm.mmmm with a hemisphere letter.
@@ -248,5 +291,5 @@ function combineDateTime(
 ): number | null {
   if (!time) return null
   if (!date) return null
-  return Date.UTC(date.y, date.m - 1, date.d, time.h, time.m, Math.floor(time.s), (time.s % 1) * 1000)
+  return Date.UTC(date.y, date.m - 1, date.d, time.h, time.m, Math.floor(time.s), Math.round((time.s % 1) * 1000))
 }

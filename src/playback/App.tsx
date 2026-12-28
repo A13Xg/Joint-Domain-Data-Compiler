@@ -1,6 +1,6 @@
 // Playback app: loads a `.jddc-playback` (or `.jddc-project`, ignoring
 // history/recipes) file independently of Workbench and animates it. See
-// docs/superpowers/specs/2026-09-27-jddc-suite-design.md §2.2, §11.
+// Suite in docs/DECISIONS.md.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import './playback.css'
 import { decodePlaybackArchive } from '../persistence/playback'

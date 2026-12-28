@@ -219,9 +219,8 @@ check('Oversized diagnostic bundle is rejected', rejects(() => diagnosticBundleT
 
 // Suite (Playback/Graph) launch windows. These must never reuse createWindow's
 // splash/unsaved-changes machinery (that state is process-wide today, not
-// per-window — see docs/superpowers/specs/2026-09-27-jddc-suite-design.md §11
-// item 10), and must run with their own, narrower preload rather than the
-// workbench's full-surface preload.cjs.
+// per-window — see Suite in docs/DECISIONS.md), and must run with their own,
+// narrower preload rather than the workbench's full-surface preload.cjs.
 {
   check('Suite windows use their own, narrower preload', mainProcessSource.includes("preload: path.join(__dirname, 'preload-suite.cjs')"))
   check('Suite windows run sandboxed with context isolation', /function openSuiteWindow[\s\S]*?sandbox: true[\s\S]*?\}\)/.test(mainProcessSource))

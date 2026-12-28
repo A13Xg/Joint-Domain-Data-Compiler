@@ -5,7 +5,7 @@ const { contextBridge, ipcRenderer } = require('electron')
 // the workbench-only API surface (local file storage, the bundled overlay
 // library, bug-report export, close confirmation) to expose, so this bridge
 // carries only the two messages the suite launch handshake needs (see
-// docs/superpowers/specs/2026-09-27-jddc-suite-design.md §5).
+// Suite in docs/DECISIONS.md).
 // Sandboxed (webPreferences.sandbox: true, set where this window is created
 // in main.cjs), so — same constraint preload.cjs's own comment documents —
 // this channel name is duplicated rather than required from security.cjs.

@@ -1,7 +1,7 @@
 // Playback format (.jddc-playback) tests: serialization round-trip, metadata
 // preservation, provenance preservation, and the dangling-reference/display-
 // scoping bugs found and fixed while wiring this up (see
-// docs/superpowers/specs/2026-09-27-jddc-suite-design.md §11).
+// Suite in docs/DECISIONS.md).
 import { strict as assert } from 'node:assert'
 import type { Dataset } from '../src/core/model'
 import {

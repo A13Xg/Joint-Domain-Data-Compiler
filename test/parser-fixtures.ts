@@ -87,10 +87,10 @@ function toBuffer(bytes: Buffer): ArrayBuffer {
 // --- NMEA ----------------------------------------------------------------
 {
   const valid = parseNmea(readFileSync(`${BASE}real-usgs.nmea`, 'utf8'))
-  check('Valid NMEA yields 16 points (8 GGA + 8 RMC)', valid.points.length === 16, `${valid.points.length} points`)
+  check('Valid NMEA pairs each GGA with its RMC (8 fixes, 16 sentences)', valid.points.length === 8, `${valid.points.length} points`)
   check('Valid NMEA has no warnings', valid.warnings.length === 0, valid.warnings.join('; '))
   check('Valid NMEA GGA sentence carries elevation', valid.points[0].ele === -12362)
-  check('Valid NMEA RMC sentence carries a decoded time', typeof valid.points[1].time === 'number')
+  check('Valid NMEA times every fix, including the first', valid.points.every((p) => typeof p.time === 'number'))
 
   const malformed = parseNmea(readFileSync(`${INVALID}malformed-usgs.nmea`, 'utf8'))
   check('Malformed NMEA (bad checksums) yields zero points', malformed.points.length === 0)

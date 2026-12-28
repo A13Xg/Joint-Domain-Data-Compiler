@@ -3,6 +3,7 @@
 // disagree (a renamed export, a mislabeled log, a copy/paste mistake), so the
 // mismatch is visible instead of silently normalized or silently rejected.
 import type { SourceFormat } from '../model'
+import { looksLikeFalconView } from './falconview'
 import { looksLikeGpb } from './gpb'
 import { looksLikeP5 } from '../p5/document'
 
@@ -47,7 +48,7 @@ export function sniffTextSignature(text: string): ContentSignature {
 }
 
 export function sniffBinarySignature(bytes: Uint8Array): ContentSignature {
-  if (looksLikeGpb(bytes)) return 'gpb'
+  if (looksLikeGpb(bytes) || looksLikeFalconView(bytes)) return 'gpb'
   if (looksLikeP5(bytes)) return 'p5'
   return 'unknown'
 }

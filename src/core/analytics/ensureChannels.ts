@@ -1,7 +1,7 @@
 // Playback/Graph consumers, unlike Workbench, never run the Transform tab
 // before loading a dataset. Kinematics channels are a user-triggered
 // Workbench transform (`standard-kinematics`), not computed at import (see
-// docs/superpowers/specs/2026-09-27-jddc-suite-design.md §11 item 5) — so a
+// Suite in docs/DECISIONS.md) — so a
 // dataset arriving here may or may not already have them.
 import type { Dataset } from '../model'
 import { withPoints } from '../transforms'

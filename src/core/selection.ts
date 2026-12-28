@@ -104,11 +104,3 @@ export function selectedPoints(points: TrackPoint[], selection: WorkspaceSelecti
 
   return points
 }
-
-export function resetSelectionForDataset(datasetId: string | null): WorkspaceSelection {
-  return {
-    ...EMPTY_WORKSPACE_SELECTION,
-    datasetId,
-    segmentIds: [],
-  }
-}

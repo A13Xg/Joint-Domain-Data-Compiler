@@ -78,7 +78,7 @@ self.onmessage = (event: MessageEvent<AnalyzeMessage>) => {
       },
       complete: () => {
         try {
-          const analysis = normalizeCsvAnalysisResult(analyzeRawRows(rawRows, delimiter, 'single'))
+          const analysis = normalizeCsvAnalysisResult(analyzeRawRows(rawRows, delimiter, 'auto'))
           self.postMessage({ type: 'complete', payload: analysis } satisfies CompleteMessage)
         } catch (error) {
           reportError(errorMessage(error))

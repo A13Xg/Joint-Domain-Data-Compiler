@@ -27,7 +27,7 @@ const setLoadingLabel = (text: string) => { if (loadingLabel) loadingLabel.textC
 
 // Which app to mount: `?app=playback|graph`, default workbench. Picked here
 // (not via a separate HTML entry point or Electron main per app) per
-// docs/superpowers/specs/2026-09-27-jddc-suite-design.md §11 item 4 — the
+// the Suite section of docs/DECISIONS.md — the
 // existing single App.tsx / single index.html stays put, so the suite's
 // other apps are just another lazy-loaded module this same entry can choose.
 const requestedApp = new URLSearchParams(window.location.search).get('app')

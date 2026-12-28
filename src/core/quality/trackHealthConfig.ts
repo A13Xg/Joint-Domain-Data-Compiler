@@ -182,6 +182,3 @@ export const DEFAULT_TRACK_HEALTH_CONFIG: TrackHealthConfig = {
     minSustainedSamples: 3,
   },
 }
-
-/** The schema gate contributes no points; it blocks scoring instead. */
-export const SCHEMA_PARSE_WEIGHT = 0

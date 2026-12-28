@@ -5,7 +5,7 @@ material behind `public/user-guide.html`, and stands on its own as a developer r
 
 **Organization:** By functional area (shell, pipeline, visualization, desktop).
 **Scope note:** this describes what each control *does*. For why the app is shaped this way, see
-`FUTURE_CONSIDERATIONS.md`; for what is planned, `ROADMAP.md`; for what shipped, `CHANGELOG.md`.
+`docs/DECISIONS.md`; for what is planned, `ROADMAP.md`; for what shipped, `CHANGELOG.md`.
 
 ---
 
@@ -762,7 +762,7 @@ No interactive controls; pure rendering driven by caller (RepairPreviewDialog).
 ## Part 19: Export Panel
 
 ### Format Selection
-- **Format cards** — "GPX 1.1", "CSV", "GeoJSON", "KML", "EAG TSPI" (from EXPORTERS) + synthetic "GPB (binary)" (extension: 'gpb', description "Lossless JDDC binary container…")
+- **Format cards** — "GPX 1.1", "CSV", "GeoJSON", "KML", "EAG TSPI" (from EXPORTERS) + synthetic "GPB (binary)" (extension: 'gpb', description "Compact numeric JDDC container…")
 - Active card highlighted
 
 ### Output Configuration
