@@ -3,7 +3,7 @@
 // established from real recordings; those are not redistributable as fixtures.
 import './helpers/linkedomShim.ts'
 import { analyzeRawRows } from '../src/core/csvAnalysis.ts'
-import { parseTimeToEpochMs } from '../src/core/format.ts'
+import { parseCoordinate, parseTimeToEpochMs } from '../src/core/format.ts'
 import { sniffBinarySignature } from '../src/core/parsers/contentSignature.ts'
 import { parseFalconView } from '../src/core/parsers/falconview.ts'
 import { buildGpb } from '../src/core/parsers/gpb.ts'
@@ -143,7 +143,7 @@ rejects('a second track is rejected, not ignored', /more than one track/, () => 
   const wrong: string[] = []
   let compared = 0
   for (const date of dates) for (const time of times) for (const suffix of zones) for (const gap of ['', ' ']) {
-    for (const text of [`${date} ${time}${gap}${suffix}`, `${time} ${date}${gap}${suffix}`]) {
+    for (const text of [`${date} ${time}${gap}${suffix}`, `${time} ${date}${gap}${suffix}`, `${time}${gap}${suffix} ${date}`, `Tue Jul 01 ${time}${gap}${suffix} 2025`, `${date} ${time}${gap}${suffix},`]) {
       const engine = Date.parse(text)
       if (Number.isNaN(engine)) continue
       compared++
@@ -151,6 +151,9 @@ rejects('a second track is rejected, not ignored', /more than one track/, () => 
     }
   }
   check(`${compared} date strings agree with the engine on a UTC machine`, compared > 500 && wrong.length === 0, wrong.slice(0, 5).join(' | '))
+  const started = performance.now()
+  const long = ['('.repeat(50_000), `18:30${' '.repeat(50_000)}x`].flatMap((cell) => [parseTimeToEpochMs(cell, 'iso'), parseCoordinate(cell)])
+  check('an absurdly long cell is refused quickly', long.every((value) => value === null) && performance.now() - started < 500)
   if (zone === undefined) delete process.env.TZ
   else process.env.TZ = zone
 }
