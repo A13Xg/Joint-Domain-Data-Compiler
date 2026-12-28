@@ -1,6 +1,6 @@
 // GPX parser (handles GPX 1.0 and 1.1, tracks + routes + waypoints).
 import type { ParseResult, TrackPoint } from '../model'
-import { parseNumber } from '../format'
+import { parseIso, parseNumber } from '../format'
 
 export function parseGpx(text: string): ParseResult {
   const warnings: string[] = []
@@ -109,8 +109,8 @@ function elementToPoint(el: Element, channelSet: Set<string>): TrackPoint | null
   }
 
   if (timeText) {
-    const ms = Date.parse(timeText)
-    if (!Number.isNaN(ms)) point.time = ms
+    const ms = parseIso(timeText)
+    if (ms !== null) point.time = ms
   }
 
   if (nameText) point.name = nameText

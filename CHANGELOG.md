@@ -5,8 +5,49 @@ Versioning; release tags use the `vX.Y.Z` form.
 
 ## Unreleased
 
+### Added
+
+- Import FalconView GPS recordings (`.gpb` files with an `FVWGPS` header). Previously they were
+  rejected because only JDDC's own `GPB1` container was recognised under that extension.
+- Targeted regression harness selection (e.g. `npm test -- outliers project-archive`), with per-harness timeouts and failure summaries.
+- Consolidated compatible dependency and workflow-pin updates from Dependabot.
+- **Platforms.** Every dataset has a platform — Person, Ground vehicle, Boat, Fast plane (fighter), Slow
+  plane (tanker / ISR), Helicopter, or Unconstrained — detected from its motion and confirmed by the user.
+  It drives the Track Health thresholds (speed envelope, takeoff/landing profile only for fixed-wing,
+  how long holding still is normal, allowed dropouts) and every suggested transform value. New motion
+  profiles: Person, Slow aircraft, Helicopter.
+- **Import summary card** after each file import: start, stop, elapsed, point count, Δt, untimed and
+  invalid counts, and the platform picker (non-modal, queued one per file).
+- **Presets on every threshold**: three progressive tiers (Strict / Moderate / Relaxed, Small / Medium /
+  Large, …) computed for the track's platform and cadence, plus a validated **Custom value**. The
+  suggested value glows violet with a wand icon; the HTML report records each parameter with its tier
+  (`Moderate ≈ 15 s`, `Custom 7 s ≈ Moderate`) plus the platform and any overrides.
+- **Repair dependencies made explicit**: a recommended-order checklist with live status and *Go →*
+  buttons; *Needs first* notices with fix buttons on cards whose prerequisites are unmet; a next-steps
+  banner after an Apply that created gaps or stale channels; *fix in Transform →* buttons on Track Health
+  checks that open the right card with presets pre-filled. Fill gaps' suggested threshold is exactly the
+  gap Track Health grades against, so a fill clears what the scan reports and nothing else.
+- **Gaps / Continuity** Track Health check (weight 10), active once a platform is set.
+- **Override a failed Track Health check** behind a confirmation checkbox: excluded from the score like
+  N/A (other checks keep their weights), shown as *Overridden*, saved with the project, listed in the report.
+- Verbose **?** help on every threshold, with worked examples of σ, ε, α, θ, Δt and decimal places.
+
+### Changed
+
+- Documentation consolidated. `ROADMAP.md` now lists open work only, `docs/DECISIONS.md` records design
+  decisions, and `docs/GPB.md` documents every known `.gpb` format with its sources. The older planning
+  documents they replace were removed.
+
 ### Fixed
 
+- NMEA: GGA, RMC and GLL sentences describing the same fix now import as one point instead of several. This also fixes
+  an untimed first point, a false 24-hour jump at midnight UTC, and speed/course taken from the
+  previous fix.
+- GPX, KML and CSV timestamps without a time zone are read as UTC, not the importing computer's zone,
+  in every accepted date style.
+- CSV: a units row beneath the column names is recognised as a header, so elevations labelled in feet
+  are pre-selected as feet rather than metres. A file with no header row keeps its first sample.
+- Desktop: the fallback download of the airspace overlay pointed at a branch that no longer exists.
 - Preserve smooth-track endpoints during outlier detection; report progress against the checks actually run.
 - Reject malformed or unsupported compute requests, invalid preset inputs and non-finite timestamps;
   retain exact preset thresholds rather than rounding operation parameters.
@@ -15,7 +56,6 @@ Versioning; release tags use the `vX.Y.Z` form.
 - Retire Leaflet maps only after their containers disconnect, preventing rapid tab switches from
   reusing a removed map.
 - Remove unbounded array spreads from large-track operations and visualization; add large-data regression coverage.
-
 - **"Rows missing timestamps" could not be removed.** CSV rows whose time would not parse import as
   untimed points; *Drop invalid* only ever tested coordinates, and the import warning was re-printed
   on every scan, so a successful repair looked like it had done nothing. New **Drop untimed points**
@@ -60,32 +100,6 @@ Versioning; release tags use the `vX.Y.Z` form.
 - Opening a saved project containing an older known operation version preserves the validated track
   snapshot and clears only its incompatible undo history with a warning. Unknown versions, corrupt
   deltas and mismatched fingerprints remain hard errors.
-
-### Added
-
-- Targeted regression harness selection (e.g. `npm test -- outliers project-archive`), with per-harness timeouts and failure summaries.
-- Consolidated compatible dependency and workflow-pin updates from Dependabot.
-
-- **Platforms.** Every dataset has a platform — Person, Ground vehicle, Boat, Fast plane (fighter), Slow
-  plane (tanker / ISR), Helicopter, or Unconstrained — detected from its motion and confirmed by the user.
-  It drives the Track Health thresholds (speed envelope, takeoff/landing profile only for fixed-wing,
-  how long holding still is normal, allowed dropouts) and every suggested transform value. New motion
-  profiles: Person, Slow aircraft, Helicopter.
-- **Import summary card** after each file import: start, stop, elapsed, point count, Δt, untimed and
-  invalid counts, and the platform picker (non-modal, queued one per file).
-- **Presets on every threshold**: three progressive tiers (Strict / Moderate / Relaxed, Small / Medium /
-  Large, …) computed for the track's platform and cadence, plus a validated **Custom value**. The
-  suggested value glows violet with a wand icon; the HTML report records each parameter with its tier
-  (`Moderate ≈ 15 s`, `Custom 7 s ≈ Moderate`) plus the platform and any overrides.
-- **Repair dependencies made explicit**: a recommended-order checklist with live status and *Go →*
-  buttons; *Needs first* notices with fix buttons on cards whose prerequisites are unmet; a next-steps
-  banner after an Apply that created gaps or stale channels; *fix in Transform →* buttons on Track Health
-  checks that open the right card with presets pre-filled. Fill gaps' suggested threshold is exactly the
-  gap Track Health grades against, so a fill clears what the scan reports and nothing else.
-- **Gaps / Continuity** Track Health check (weight 10), active once a platform is set.
-- **Override a failed Track Health check** behind a confirmation checkbox: excluded from the score like
-  N/A (other checks keep their weights), shown as *Overridden*, saved with the project, listed in the report.
-- Verbose **?** help on every threshold, with worked examples of σ, ε, α, θ, Δt and decimal places.
 
 ### Notes
 

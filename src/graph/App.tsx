@@ -1,6 +1,6 @@
 // Graph Analysis app: numerical/statistical deep-dive over a `.jddc-playback`
 // (or `.jddc-project`) file, loaded and derived the same way as Playback
-// (see src/playback/App.tsx and docs/superpowers/specs/2026-09-27-jddc-suite-design.md §2.3, §11).
+// (see src/playback/App.tsx and Suite in docs/DECISIONS.md).
 // No animation — every chart shows the whole loaded time range at once.
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import './graph.css'

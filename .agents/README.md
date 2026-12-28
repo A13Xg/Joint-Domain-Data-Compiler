@@ -22,7 +22,8 @@ new assistant means adding a folder here rather than another dotfile at the proj
 | What is this app for, and how do I run it? | [`../ONBOARDING.md`](../ONBOARDING.md) |
 | How does it work internally? | [`ARCHITECTURE.md`](ARCHITECTURE.md) |
 | How do I contribute, branch, and release? | [`../CONTRIBUTING.md`](../CONTRIBUTING.md) |
-| Why was it built this way, and what's next? | [`../FUTURE_CONSIDERATIONS.md`](../FUTURE_CONSIDERATIONS.md) |
+| Why was it built this way? | [`../docs/DECISIONS.md`](../docs/DECISIONS.md) |
+| What is planned? | [`../ROADMAP.md`](../ROADMAP.md) |
 
 The root [`AGENTS.md`](../AGENTS.md) is the short entrypoint most agent tools discover
 automatically; it points here for depth.
@@ -33,7 +34,7 @@ automatically; it points here for depth.
   vendor folder. Only genuinely tool-specific configuration belongs in `.claude/`,
   `.codex/`, and friends.
 - **These documents describe the code as it is**, not as it is planned to be.
-  Aspirations belong in `FUTURE_CONSIDERATIONS.md` or `ROADMAP.md`. A stale
+  Plans belong in `ROADMAP.md`. A stale
   architecture doc is worse than none, because it is trusted.
 - **When the source and a document disagree, the source wins** and the document is
   the bug. Fix it in the same change.

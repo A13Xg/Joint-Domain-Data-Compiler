@@ -11,7 +11,7 @@
 // single implementation shared by both the quick preview and the full
 // analyzer, instead of two divergent copies.
 import Papa from 'papaparse'
-import { parseRangeTimeToEpochMs } from '../format'
+import { parseCoordinate, parseIso, parseRangeTimeToEpochMs } from '../format'
 
 /** Multi-row header BLOCK detection (csvAnalysis.analyzeRawRows) never looks
  *  past this many leading rows when sizing the header block. */
@@ -109,21 +109,62 @@ function dataNumericBaseline(rawRows: string[][]): number | null {
   return ratios[Math.floor(ratios.length / 2)]!
 }
 
+const UNIT_WORDS = new Set([
+  'deg', 'degs', 'degree', 'degrees', 'degt', 'degm', 'rad', 'radians', 'dms', 'ddm',
+  'm', 'meter', 'meters', 'metre', 'metres', 'km', 'ft', 'feet', 'nm', 'nmi', 'mi',
+  's', 'sec', 'secs', 'second', 'seconds', 'ms', 'min', 'hz', 'utc', 'irig', 'zulu', 'iso', 'iso8601',
+  'kt', 'kts', 'knot', 'knots', 'mps', 'm/s', 'kph', 'km/h', 'mph', 'fpm', 'ft/min', 'fps', 'ft/s',
+  'degn', 'dege', 'degc', 'degf', 'psi', 'mbar', 'hpa', 'v', 'volts', 'rpm', 'count', 'counts', 'string', 'datetime', 'wgs84',
+  'hh:mm:ss', 'hh:mm:ss.sss', 'dd.dddd', 'ddd.dddd', 'yyyy-mm-dd',
+  'deg/s', 'g', 'gs', 'mach', 'msl', 'hae', 'agl', 'pct', '%', '°',
+])
+
+/** "FEET", "[deg]", "degrees_north" and "Ft MSL" are units; "Atlanta" is not. */
+function isUnitCell(cell: string): boolean {
+  const text = cell.trim().toLowerCase().replace(/^[([]+|[)\]]+$/g, '')
+  return UNIT_WORDS.has(text) || UNIT_WORDS.has(text.split(/[\s_]+/)[0]!)
+}
+
+/** A second or later header row must be recognisable as units. Merely holding no plain
+ *  numbers is not enough: ISO times and DMS coordinates are not plain numbers either, and
+ *  taking such a row for a header would silently discard a sample. */
+function isUnitsRow(row: string[]): boolean {
+  const cells = row.filter((cell) => cell.trim().length > 0)
+  if (cells.some((cell) => parseNumber(cell) !== null || parseCoordinate(cell) !== null || parseDateLike(cell) !== null)) return false
+  return cells.filter(isUnitCell).length * 2 >= cells.length
+}
+
+/** True when nothing in the row could be a column name. Dates must start with a digit:
+ *  the engine's own date parser accepts text such as "Flight 12". */
+function isAllValues(row: string[]): boolean {
+  return row.every((raw) => {
+    const cell = raw.trim()
+    return !cell || parseNumber(cell) !== null || parseCoordinate(cell) !== null || parseRangeTimeToEpochMs(cell) !== null
+      || (/^\d/.test(cell) && parseIso(cell) !== null)
+  })
+}
+
 /** Walk up to MAX_HEADER_ROWS leading rows; count how many look like headers.
  *
- *  Row 0 only needs to be mostly non-numeric (mirrors the classic
- *  one-header-row assumption; returns 0 for headerless all-numeric files).
- *  Rows 1+ must ALSO be markedly less numeric than the file's data baseline,
- *  so text-heavy datasets (names, remarks) don't get leading data rows
- *  swallowed as extra header rows. */
+ *  Row 0 is a header if any cell could be a name, so "time,lat,lon,1,2,3,4"
+ *  counts and only a file whose first line is all values has no header. Rows 1+ must be a units row AND be markedly
+ *  less numeric than the file's data baseline, so text-heavy datasets (names,
+ *  remarks) don't get leading data rows swallowed as extra header rows. */
 export function detectDataStartRow(rawRows: string[][]): number {
   const limit = Math.min(MAX_HEADER_ROWS, rawRows.length)
   const baseline = dataNumericBaseline(rawRows)
   let count = 0
   for (let i = 0; i < limit; i++) {
     const ratio = rowNumericRatio(rawRows[i]!)
-    if (ratio === null || ratio >= 0.5) break // blank or data-like: header block ends
-    if (i > 0 && baseline !== null && baseline - ratio < 0.3) break
+    if (ratio === null) break
+    if (i === 0) {
+      if (isAllValues(rawRows[0]!)) break
+      count++
+      continue
+    }
+    if (ratio >= 0.5) break // data-like: header block ends
+    if (baseline !== null && baseline - ratio < 0.3) break
+    if (!isUnitsRow(rawRows[i]!)) break
     count++
   }
   return count

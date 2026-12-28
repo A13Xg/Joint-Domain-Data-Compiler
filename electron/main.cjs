@@ -883,7 +883,7 @@ function kmlSeedDirectory() {
 
 // Remote overlay repositories for lazy loading
 const REMOTE_KML_OVERLAYS = {
-  'Special_Use_Airspace.kml': 'https://raw.githubusercontent.com/A13Xg/Joint-Domain-Data-Compiler/data/KML-KMZ/Special_Use_Airspace.kml',
+  'Special_Use_Airspace.kml': 'https://raw.githubusercontent.com/A13Xg/Joint-Domain-Data-Compiler/main/KML-KMZ/Special_Use_Airspace.kml',
 }
 
 // Ensure KML library directory exists and fetch missing overlays from remote
@@ -1238,7 +1238,7 @@ function registerUserGuideIpc() {
 // --- Suite windows (Playback / Graph) ---
 //
 // Opened on demand from the workbench's "Launch Playback"/"Launch Graph"
-// buttons (docs/superpowers/specs/2026-09-27-jddc-suite-design.md §5). Modeled
+// buttons (see Suite in docs/DECISIONS.md). Modeled
 // on openUserGuideWindow's singleton-per-window-type pattern above, NOT on
 // createWindow's splash/close-confirmation machinery: these are read-only
 // viewers with no dirty-state of their own, so they never touch the

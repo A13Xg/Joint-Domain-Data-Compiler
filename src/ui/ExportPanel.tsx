@@ -1,6 +1,6 @@
 // Export surface: choose a target format, tune options, preview the serialized
 // head, and download. GPX exposes the compatibility-critical knobs (sort, BOM,
-// precision, extensions). GPB is offered for lossless binary round-tripping.
+// precision, extensions). GPB is a compact numeric container.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Dataset } from '../core/model'
 import { EXPORTERS, exportDataset, type ExportFormat } from '../core/exporters'
@@ -145,7 +145,7 @@ export function ExportPanel({ dataset }: { dataset: Dataset }) {
     <div className="export-panel">
       <div className="export-config">
         <div className="format-list">
-          {[...EXPORTERS, { id: 'gpb', label: 'GPB (binary)', extension: 'gpb', mime: '', description: 'Lossless JDDC binary container for high-rate round-trips.' }].map((fmt) => (
+          {[...EXPORTERS, { id: 'gpb', label: 'GPB (binary)', extension: 'gpb', mime: '', description: 'Compact numeric JDDC container for high-rate tracks. Numbers only: missing values and text channels are written as 0, and metadata is dropped.' }].map((fmt) => (
             <button
               key={fmt.id}
               type="button"

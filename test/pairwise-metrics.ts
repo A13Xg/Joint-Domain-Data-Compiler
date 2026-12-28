@@ -1,5 +1,5 @@
 // Pairwise range/bearing/closure-rate-at-arbitrary-time (Playback/Graph
-// shared helper). See docs/superpowers/specs/2026-09-27-jddc-suite-design.md §11 item 8.
+// shared helper). See Suite in docs/DECISIONS.md.
 import type { TrackPoint } from '../src/core/model'
 import { computePairwiseSeries, interpolateTrackPositionAtTime, pairwiseMetricsAtTime } from '../src/core/analytics/pairwise'
 

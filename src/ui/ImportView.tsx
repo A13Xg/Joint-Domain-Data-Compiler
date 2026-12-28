@@ -13,7 +13,7 @@ export function ImportView({ dragActive, openPicker }: { dragActive: boolean; op
           <div className="dropzone-formats">{INPUT_FORMATS.map((format) => <span key={format.id} className="format-pill"><strong>{format.label}</strong><span>.{format.extensions[0]}</span></span>)}</div>
         </div>
       </div>
-      <div className="import-notes"><h3>Conversion matrix</h3><p className="muted small">Any input format normalizes into a unified point model and can be exported to GPX, CSV, GeoJSON, KML, or the lossless GPB binary container. Coordinates accept decimal degrees, DMS, and comma decimals; timestamps auto-detect epoch s/ms/µs, Excel serial, and ISO-8601.</p></div>
+      <div className="import-notes"><h3>Conversion matrix</h3><p className="muted small">Any input format normalizes into a unified point model and can be exported to GPX, CSV, GeoJSON, KML, or the compact numeric GPB container. Coordinates accept decimal degrees, DMS, and comma decimals; timestamps auto-detect epoch s/ms/µs, Excel serial, and ISO-8601.</p></div>
     </div>
   )
 }

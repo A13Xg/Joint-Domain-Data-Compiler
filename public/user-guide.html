@@ -214,8 +214,8 @@ footer { border-top: 1px solid var(--line); margin-top: 40px; padding-top: 20px;
       <tr><td>GPX</td><td><code>.gpx</code></td><td>Track points, including extension channels.</td></tr>
       <tr><td>GeoJSON</td><td><code>.geojson .json</code></td><td>LineString and Point features.</td></tr>
       <tr><td>KML / KMZ</td><td><code>.kml .kmz</code></td><td>Placemarks and Google <code>gx:Track</code>.</td></tr>
-      <tr><td>NMEA 0183</td><td><code>.nmea .gps .log</code></td><td>GGA, GLL, RMC, VTG, ZDA, GSA, and GSV sentences.</td></tr>
-      <tr><td>GPB</td><td><code>.gpb .bin</code></td><td>The app's own compact binary format.</td></tr>
+      <tr><td>NMEA 0183</td><td><code>.nmea .gps .log</code></td><td>GGA, GLL, RMC, VTG, ZDA, GSA, and GSV sentences. GGA, RMC and GLL sentences for the same fix become one point.</td></tr>
+      <tr><td>GPB</td><td><code>.gpb .bin</code></td><td>The app's own compact binary format, and FalconView GPS recordings.</td></tr>
       <tr><td>EAG TSPI</td><td><code>.txt</code></td><td>NATO range instrumentation, including IRIG and range-time encodings.</td></tr>
       <tr><td>P5 CTS mission</td><td><code>.msnP5</code></td><td>P5 Combat Training System recording. Drop its <code>.rpt</code> and <code>.teq</code> companions in the same batch and all three are read together. See <a href="#p5">P5 Mission</a>.</td></tr>
     </tbody>

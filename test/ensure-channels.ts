@@ -1,7 +1,7 @@
 // Regression test for the bug caught in Phase 2 review: ensureKinematicsChannels
 // must never overwrite a channel a dataset already carries (e.g. NMEA's
 // GPS-observed heading_deg), even when some other standard-kinematics output
-// channel is absent. See docs/superpowers/specs/2026-09-27-jddc-suite-design.md §11.
+// channel is absent. See Suite in docs/DECISIONS.md.
 import type { Dataset } from '../src/core/model'
 import { ensureKinematicsChannels, STANDARD_KINEMATICS_CHANNELS } from '../src/core/analytics/ensureChannels'
 

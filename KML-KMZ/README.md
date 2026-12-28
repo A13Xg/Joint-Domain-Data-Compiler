@@ -11,12 +11,11 @@ This directory supplies the Electron desktop app's development-time KML/KMZ libr
   - **Web build** — copied to `dist/kml-library/` and served over HTTP by the
     `jddc-bundled-kml-library` plugin in `vite.config.ts`, which also serves them from the dev
     server. Only `.kml` is published: the browser has no unzipper for `.kmz`.
-  - **Linux packages** — copied to `resources/kml-seed` via `build.linux.extraResources`, then
-    seeded into the user-writable library by `electron/kml-seed.cjs`.
-  - **Windows packages** — not bundled, to keep the installer small; `REMOTE_KML_OVERLAYS` in
-    `electron/main.cjs` fetches them on demand instead.
-  The `!dist/kml-library/**` entry in `build.files` keeps the web build's copy out of every
-  installer, so adding files here never inflates the Windows download.
+  - **Desktop packages** — copied to `resources/kml-seed` via each platform's `extraResources`, then
+    seeded into the user-writable library by `electron/kml-seed.cjs`. If the file is still missing,
+    `REMOTE_KML_OVERLAYS` in `electron/main.cjs` downloads it.
+  The `!dist/kml-library/**` entry in `build.files` keeps the web build's second copy out of
+  every installer. Files added here do increase installer size, once.
 - Overlays named in `BUNDLED_KML_SEED_NAMES` (`src/state/mapOverlays.ts`) are drawn on the map
   automatically when a session starts with no overlays of its own. A restored project keeps its
   own overlay list untouched.

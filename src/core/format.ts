@@ -60,7 +60,7 @@ export function parseCoordinate(raw: string | number | undefined | null): number
   if (typeof raw === 'number') return Number.isFinite(raw) ? raw : null
 
   const value = raw.trim()
-  if (!value) return null
+  if (!value || value.length > MAX_CELL_LENGTH) return null
 
   // Pure decimal degrees fast path.
   const direct = parseNumber(value)
@@ -163,12 +163,40 @@ export function parseTimeToEpochMs(
   }
 }
 
-function parseIso(value: string): number | null {
-  // Accept "YYYY-MM-DD HH:MM:SS" (space) by normalizing to 'T'.
-  const normalized = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}/.test(value)
-    ? value.replace(' ', 'T')
-    : value
-  const ms = Date.parse(normalized)
+/** A zone name after a digit or AM/PM: "18:30Z", "6:30 PM GMT+3", "18:30 PDT". */
+const ZONE_NAME = /(?:\d|[AP]M),?\s*(?:Z|UTC?|GMT|[ECMP][SD]T)(?![A-Z])/i
+/** A final numeric offset. It must follow a time of day, and touch it unless a space or
+ *  a whole date comes first, so the year in `02-12-2026` is not mistaken for one. */
+const ZONE_OFFSET = /\d:\d{2}.*(?:\s|[-/]\d{1,2}[-/]\d{1,4}|[A-Z,]\s*\d{4}),?[+-]\d{1,2}(?::?\d{2})?$|:\d{2}(?:[.,:]\d+)?(?:\s*[AP]M)?[+-]\d{1,2}(?::?\d{2})?$/i
+/** An offset right after the time with more text following: "Tue Jul 01 18:30:00 -0700 2025". */
+const ZONE_OFFSET_INSIDE = /:\d{2}(?:[.,:]\d+)?(?:\s*[AP]M)?\s*[+-]\d{1,2}(?::?\d{2})?(?=[\s,])/i
+/** No date or coordinate is this long. The patterns here slow down sharply on very long
+ *  text, which a damaged or hostile file can put in a single cell. */
+const MAX_CELL_LENGTH = 100
+const ISO_DATE_TIME = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)\s*(Z|UTC?|GMT|[+-]\d{2}(?::?\d{2})?)?$/i
+
+/**
+ * Calendar date-time to epoch ms. One with no zone is read as UTC:
+ * `Date.parse` would use the local zone of whichever computer runs the import,
+ * so the same file would land hours apart on two machines. Some GPX writers
+ * (GDAL/FalconView) omit the `Z` even though GPX times are UTC by definition.
+ */
+export function parseIso(raw: string): number | null {
+  if (raw.length > MAX_CELL_LENGTH) return null
+  // The engine ignores text in parentheses, so it must not count as a zone here either.
+  const value = raw.replace(/\([^)]*\)/g, ' ').trim()
+  let ms: number
+  const iso = ISO_DATE_TIME.exec(value)
+  if (iso) {
+    // Databases write "2025-07-01 18:30:00+00" and "… UTC", which the engine rejects.
+    const zone = iso[3] ?? 'Z'
+    ms = Date.parse(`${iso[1]}T${iso[2]}${/^[A-Z]/i.test(zone) ? 'Z' : zone.length === 3 ? `${zone}:00` : zone}`)
+  } else {
+    ms = Date.parse(value)
+    // The engine reads any other zone-less form in local time, so read it again as UTC.
+    const zoned = ZONE_NAME.test(value) || ZONE_OFFSET.test(value) || ZONE_OFFSET_INSIDE.test(value) || /^\d{4}(?:-\d{2}){0,2}$/.test(value)
+    if (!Number.isNaN(ms) && !zoned) ms = Date.parse(`${value} UTC`)
+  }
   return Number.isNaN(ms) ? null : ms
 }
 

@@ -39,8 +39,8 @@ export function parseGpb(buffer: ArrayBuffer, maxPoints = Number.MAX_SAFE_INTEGE
   if (!looksLikeGpb(bytes)) {
     throw new Error(
       'Unrecognized binary (.gpb) file: missing "GPB1" magic header. Only the ' +
-        'documented JDDC GPB container is supported for binary import. Convert via ' +
-        'a known text format (CSV/GPX/NMEA) if this is a vendor-specific binary.',
+        'JDDC GPB container and FalconView GPS recordings are supported. Convert via ' +
+        'a known text format (CSV/GPX/NMEA) if this is another vendor-specific binary.',
     )
   }
 

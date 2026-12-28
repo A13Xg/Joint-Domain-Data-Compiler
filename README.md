@@ -8,31 +8,27 @@
 [![Windows package](https://img.shields.io/github/check-runs/A13Xg/Joint-Domain-Data-Compiler/v0.9.0?nameFilter=release%20%2F%20Package%20Windows&label=Windows%20v0.9.0)](https://github.com/A13Xg/Joint-Domain-Data-Compiler/releases/tag/v0.9.0)
 [![Linux package](https://img.shields.io/github/check-runs/A13Xg/Joint-Domain-Data-Compiler/v0.9.0?nameFilter=release%20%2F%20Package%20Linux&label=Linux%20v0.9.0)](https://github.com/A13Xg/Joint-Domain-Data-Compiler/releases/tag/v0.9.0)
 [![macOS package](https://img.shields.io/badge/macOS-built_on_demand-64748b)](https://github.com/A13Xg/Joint-Domain-Data-Compiler/actions/workflows/release-macos.yml)
-[![Runtime audit](https://img.shields.io/badge/runtime_audit-0_high%2Fcritical-15803d)](FUTURE_CONSIDERATIONS.md)
+[![Runtime audit](https://img.shields.io/badge/runtime_audit-0_high%2Fcritical-15803d)](docs/DECISIONS.md#technology)
 
 A **single-user trajectory and TSPI engineering workbench** for importing, normalizing, inspecting, transforming, comparing, visualizing, saving and exporting time-space-position-information data.
 
 JDDC runs as a browser application and an Electron desktop application. Data parsing and processing are local and do not require a cloud service. The default OpenStreetMap basemap does require network access; the local dataset workflows continue to work without it.
 
-## Current product state
+JDDC is a functional engineering workbench. It is not yet production-complete, and it is for
+notional data only.
 
-JDDC is a functional engineering workbench with a strong deterministic core. It is not yet production-complete.
+## Documentation
 
-### Documentation
-
-- **In-app user guide** — press the **?** button in the header (or in Settings) for the illustrated
-  guide to every tab, control, and keyboard gesture. It ships with the app and works offline —
-  the desktop app opens it in a window of its own, read from the installed files; the source is
-  `public/user-guide.html`.
-- **Release info popup** — press the small **v0.8.0** button beside the **?** in the header for
-  the current version, the key libraries JDDC is built on, developer/copyright attribution, and
-  the notional-data usage disclaimer.
-- **`FEATURE_INVENTORY.md`** — Exhaustive reference for every control and behavior in the workbench.
-- **`CHANGELOG.md`** — User-visible changes grouped by release.
-- **`ROADMAP.md`** — Planned features, phases, and future direction.
-- **`FUTURE_CONSIDERATIONS.md`** — Strategic decisions, architecture trade-offs, and long-term vision.
-- **`ONBOARDING.md`** — Developer setup, branch strategy, and contribution guidelines.
-- **`.agents/ARCHITECTURE.md`** — How JDDC works: data model, layer map, and invariants. `AGENTS.md` is the short entrypoint for AI coding agents.
+| Document | For |
+|---|---|
+| In-app user guide (the **?** button or F1) | Using JDDC. Illustrated, and works offline. |
+| [`CHANGELOG.md`](CHANGELOG.md) | What changed in each release |
+| [`ROADMAP.md`](ROADMAP.md) | Open work and known limits |
+| [`FEATURE_INVENTORY.md`](FEATURE_INVENTORY.md) | Every control and behavior |
+| [`docs/GPB.md`](docs/GPB.md), [`docs/EAG-TSPI.md`](docs/EAG-TSPI.md), [`docs/P5-MSN.md`](docs/P5-MSN.md) | File-format references |
+| [`docs/DECISIONS.md`](docs/DECISIONS.md) | Why JDDC is built this way |
+| [`ONBOARDING.md`](ONBOARDING.md), [`CONTRIBUTING.md`](CONTRIBUTING.md) | Developer setup; branches, commits and releases |
+| [`.agents/ARCHITECTURE.md`](.agents/ARCHITECTURE.md) | How the code works |
 
 ## Import
 
@@ -43,8 +39,8 @@ JDDC is a functional engineering workbench with a strong deterministic core. It 
 | GeoJSON | `.geojson .json` | ✓ | ✓ | Points, LineStrings, MultiLineStrings and supported geometry collections. |
 | KML | `.kml` | ✓ | ✓ | Points, LineStrings and Google `gx:Track`. |
 | KML Library | `.kml .kmz` | — | ✓ | Persistent desktop library with disk-backed KML/KMZ overlay storage. Desktop only. |
-| NMEA 0183 | `.nmea .gps .log` | ✓ | ✓ | GGA, RMC and GLL with checksum handling. |
-| GPB | `.gpb .bin` | ✓ | ✓ | Compact JDDC numeric binary transport. GPB is not a complete lossless workspace format. |
+| NMEA 0183 | `.nmea .gps .log` | ✓ | ✓ | GGA, RMC and GLL positions, with VTG and GSA detail and checksum handling. Sentences for the same fix become one point. |
+| GPB | `.gpb .bin` | ✓ | ✓ | Compact JDDC numeric binary transport. GPB is not a complete lossless workspace format. FalconView GPS recordings (`FVWGPS`) with the same extension are import-only. See [`docs/GPB.md`](docs/GPB.md). |
 | EAG TSPI | `.eag .txt` | ✓ | ✓ | European Air Group TSPI: tab-delimited ECEF coordinates from NATO/European range instrumentation. Filename-based date extraction and per-row HH:MM:SS time reconstruction. |
 | P5 CTS mission | `.msnP5` (+ `.rpt`, `.teq`) | △ | ✓ | P5 Combat Training System recording. Reverse-engineered container: 10 Hz, 50-slot roster, one track per instrumented slot. Positions use an **operator-supplied range georeference** — the file does not record one. The `.rpt` is a block index (optional — JDDC can rebuild it); the `.teq` is an undecoded companion carried through byte-for-byte. Exports the whole set back out byte-identically. Desktop recommended: a recording is typically 400–500 MB and is held in memory for the session, which a browser tab may refuse. See [`docs/P5-MSN.md`](docs/P5-MSN.md). |
 
@@ -59,13 +55,12 @@ All supported inputs normalize into a shared dataset model with source metadata,
   automatically on first run — no upload step
 
 **Electron desktop app** adds a persistent **KML/KMZ Library**:
-- Save KML/KMZ files to a library stored in your home directory (`~/.jddc/kml-library/`)
+- Save KML/KMZ files to a library in the app's own data folder
 - Reuse saved overlays across projects without re-importing
 - Library persists between sessions and app restarts
-- Available via the **Library** tab in the desktop app
-- Linux packages carry the bundled overlays in `resources/kml-seed`; they are seeded into the
-  library on first run and drawn automatically. Windows installers omit them to stay small and
-  fetch them on demand instead.
+- Managed from the **Map** tab
+- Every desktop package carries the bundled airspace overlay, copies it into the library on first run
+  and draws it automatically
 
 ## Analysis and linked inspection
 
@@ -109,8 +104,6 @@ the Transform toolbar turns the gate off for batch work.
 - Zoom, pan and range reset, plus accessible patterned quality-event overlays.
 - Labelled gridlines for the first two series and intermediate time ticks.
 
-Multi-pane layouts, explicit per-series scales, statistical plots and image export remain roadmap work.
-
 ### Map
 
 - Leaflet path and bounded point rendering.
@@ -127,8 +120,6 @@ Multi-pane layouts, explicit per-series scales, statistical plots and image expo
 - Compatible companion tracks in one shared frame, each in its Sources-tab colour.
 - Playback proportional to recorded time, with a UTC / elapsed-time readout and speed control.
 
-Follow/chase behavior and performance validation remain roadmap work.
-
 ### Comparison
 
 - Two-dataset reference/target comparison.
@@ -137,8 +128,7 @@ Follow/chase behavior and performance validation remain roadmap work.
 - Distribution statistics (n, min, median, P95, max, std dev) per quantity, and a slant-range histogram in the report.
 
 Time/altitude-reference compatibility guards are applied before sensitive analysis. Clock
-offset/drift is estimated for nearest-time alignment. Multi-track comparison visualization remains
-roadmap work.
+offset/drift is estimated for nearest-time alignment.
 
 ## Transforms
 
@@ -172,8 +162,6 @@ helicopter, or unconstrained — detected from its motion and confirmed on an im
 suggested transform value. A failed check can be overridden behind a confirmation, excluding it
 from the score like a not-applicable check.
 
-Recipe UI, additional advanced filters and memory-efficient history remain roadmap work.
-
 ## Projects
 
 JDDC can save and reopen a bounded, self-contained gzip `.jddc-project` archive containing:
@@ -184,16 +172,14 @@ JDDC can save and reopen a bounded, self-contained gzip `.jddc-project` archive 
 - active dataset;
 - durable chart, map, 3D, comparison and multi-source display settings;
 - linked point/range selection state;
-- bookmarks.
-- validated transform/operation history.
+- bookmarks;
+- validated transform and operation history;
+- named recipes.
 
 The Project tab can also export a self-contained analysis report — as HTML, or as PDF — with
 dataset statistics, source/reference metadata, quality-event evidence, warnings, bookmarks,
 recorded transform history and, optionally, comparison distributions and a range histogram. The
 desktop app renders the PDF itself; in a browser the report opens with the print dialog up.
-
-Archive schema migration infrastructure is in place. Operation recipes, annotations, compact
-history remain roadmap work.
 
 ## Export
 
@@ -210,22 +196,12 @@ Project archives currently provide higher-fidelity JDDC persistence than the ind
 
 ```bash
 npm ci
-npm run dev
+npm run dev          # browser
+npm run dev:desktop  # Electron
+npm run check:all    # lint, tests, build and app health
 ```
 
-Run the complete validation suite:
-
-```bash
-npm run lint
-npm test
-npm run build
-```
-
-Desktop development:
-
-```bash
-npm run dev:desktop
-```
+See [`ONBOARDING.md`](ONBOARDING.md) for the full command list.
 
 ## Packaging
 
@@ -259,7 +235,7 @@ still requires owner-provided credentials.
 
 | Workflow | Trigger | Purpose |
 |---|---|---|
-| `ci.yml` ("Quality Gates") | Every push/PR to `main` (code changes only), or manual dispatch | Lint, the full regression suite, a web build, the app-health check, and a runtime dependency audit. Also tags `main` for release on a version bump — see Versioning below — and prunes old workflow runs after a push. |
+| `ci.yml` ("Quality Gates") | Every push/PR to `main` (code changes only), or manual dispatch | Lint, the full regression suite, a web build, the app-health check, and a runtime dependency audit. Also tags `main` for release on a version bump and prunes old workflow runs after a push. |
 | `codeql.yml` | Push/PR to `main`, weekly schedule, or manual dispatch | Static security analysis (CodeQL) of the TypeScript/JavaScript source. |
 | `dependency-review.yml` | Pull requests to `main` | Flags dependencies a PR adds or changes that carry a known high-severity vulnerability or an incompatible license. |
 | `release.yml` | A `v*` tag, or manual dispatch | Packages Linux + Windows (and macOS, opt-in) into one GitHub release. This is the workflow a version-bump tag from `ci.yml` starts. |
@@ -272,45 +248,16 @@ workflows above, which fire only on a tag or a manual dispatch. All GitHub Actio
 workflow are pinned to an immutable commit SHA (never a moving tag); `test/release-integrity.ts`
 fails the build if one drifts back to a floating ref.
 
-As of this writing every run of every workflow on `main` is green; the most recent `main` failures
-on record (`Release Build`, since retired and replaced by the matrix above) were in August and are
-not reproducible against the current workflow files.
-
-### Versioning
-
-`package.json`'s `version` field is the **single source of truth** — `vite.config.ts` injects it
-into the app as `__APP_VERSION__` (read by the About dialog and project/playback archives), the
-release workflows read it to name artifacts and tags, and `test/release-integrity.ts` fails if
-the README's pinned package badges drift from it. Nothing else hardcodes a version number.
-
-The scheme is `major.minor.patch`:
-
-1. **Every commit auto-increments the patch number.** A git hook (`githooks/pre-commit`, wired up
-   automatically by `npm run prepare` after `npm install`/`npm ci`) bumps `package.json`'s patch
-   version and stages the change — unless the version was already edited as part of that commit.
-2. **A developer bumps the minor (or major) number by hand** when a release is actually wanted,
-   resetting the patch back to `0` (e.g. `0.8.6` → `0.9.0`).
-3. **`ci.yml` detects that bump** (`scripts/check-version-bump.mjs` compares the new commit's
-   version to its parent's) **and tags `main` with `v<version>`**, which is exactly the trigger
-   `release.yml` already watches for — no separate "build" step to remember.
-
-A patch-only commit never tags anything, so a release still never happens "by accident" on a
-routine push — only a deliberate minor/major bump, or running a release workflow by hand, starts
-one. See `CONTRIBUTING.md` for the full walkthrough.
+Versions and the release procedure are described in
+[`CONTRIBUTING.md`](CONTRIBUTING.md#versions-and-releases). `package.json` holds the version; a minor
+or major bump on `main` is tagged automatically and starts a release.
 
 ## Testing
 
-The default suite currently includes 111 deterministic TypeScript regression harnesses covering
-analytics, linked visualization helpers, selection, transforms, fusion, resampling, compute
-protocol/runtime, project archives/migrations, diagnostics, recipes/plugins, geodesy, 3D
-geometry, parsers (including EAG TSPI with geographic sanity and midnight-crossing tests), bounded property/fuzz cases and exports.
-
-The repository includes a Chromium end-to-end smoke test for the primary local workflow:
-GPX import, linked table/chart/map/3D selection, transform, project save/open, report and
-diagnostic export, and GPX export. Bounded property/fuzz coverage exercises transforms, parsers,
-structured GeoJSON and archive corruption. It does not yet have a broader rendered-component or
-visual-snapshot suite. A reproducible benchmark harness exists, but no baseline is recorded yet, and broader
-performance coverage remains a roadmap priority.
+`npm test` runs standalone TypeScript harnesses covering parsers, exporters, transforms, quality
+detection, fusion, analytics, project archives, 3D geometry, desktop integration and bounded fuzz
+cases. Playwright browser tests in `test/e2e/` cover the main workflows from import to export. A
+benchmark harness exists, but no baseline is recorded yet.
 
 ## Test data
 
@@ -320,11 +267,6 @@ uses synthetic fixtures with known WGS-84 waypoints: `test/eag-geographic.ts` as
 ECEF→geodetic conversion recovers them to within 3e-5 degrees and 2 m, against reference values
 computed independently of `src/core/geodesy.ts`, across both filename date encodings the parser
 supports and across a midnight crossing.
-
-## Branch workflow
-
-- `main` is the validated integration and release history.
-- Branch protection and GitHub rulesets are optional administration choices, not implementation or release requirements.
 
 ## License
 

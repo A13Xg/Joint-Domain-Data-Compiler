@@ -1,5 +1,5 @@
 // Shared range/bearing/closure-rate query used by both Playback and Graph
-// (docs/superpowers/specs/2026-09-27-jddc-suite-design.md §11 item 8: build
+// (see Suite in docs/DECISIONS.md: build
 // once, so the two apps can't compute it differently). Unlike
 // `deriveInterpolatedRelativePosition` in `relative.ts` (which aligns a
 // *target* track to a *reference* track's own observed sample times, for

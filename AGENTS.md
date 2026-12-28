@@ -12,16 +12,17 @@ auditability — not dashboards.
 | Document | Covers |
 |---|---|
 | [`.agents/ARCHITECTURE.md`](.agents/ARCHITECTURE.md) | **How it works.** Data model, layers, invariants. Read before non-trivial changes. |
-| [`ONBOARDING.md`](ONBOARDING.md) | What it does, setup, project layout. |
-| [`CONTRIBUTING.md`](CONTRIBUTING.md) | Branch, commit, and release workflow. |
+| [`ONBOARDING.md`](ONBOARDING.md) | Setup, commands, project layout. |
+| [`CONTRIBUTING.md`](CONTRIBUTING.md) | Branch, commit, and release workflow; which document to update. |
+| [`docs/`](docs/) | Design decisions and file-format references (GPB, EAG, P5). |
 
 ## Commands
 
 ```bash
 npm ci                # install (never `npm install` in CI)
 npm run dev           # browser dev server, http://localhost:5173
-npm run check:all     # lint + 111 test harnesses + build + app health
-npm run check:e2e     # 10 Playwright workflow tests (needs chromium)
+npm run check:all     # lint + test harnesses + build + app health
+npm run check:e2e     # main Playwright workflows (needs chromium)
 npm run check:full    # check:all + check:e2e (desktop smoke still needs build:desktop:*)
 npx tsc -b            # types only — fastest feedback loop
 
