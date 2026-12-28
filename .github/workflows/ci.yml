@@ -24,10 +24,6 @@ on:
     paths-ignore:
       - '**.md'
       - 'docs/**'
-      # Source artwork only. The packaged assets derived from it --
-      # build/icon.png and electron/splash.png -- live elsewhere and are not
-      # ignored.
-      - 'images/**'
       - '.agents/**'
       - '.claude/**'
       - '.vscode/**'
@@ -38,7 +34,6 @@ on:
     paths-ignore:
       - '**.md'
       - 'docs/**'
-      - 'images/**'
       - '.agents/**'
       - '.claude/**'
       - '.vscode/**'

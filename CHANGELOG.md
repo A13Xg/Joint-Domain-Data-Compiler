@@ -5,6 +5,8 @@ Versioning; release tags use the `vX.Y.Z` form.
 
 ## Unreleased
 
+## 0.10.0 - 2026-12-28
+
 ### Added
 
 - Import FalconView GPS recordings (`.gpb` files with an `FVWGPS` header). Previously they were
@@ -34,6 +36,8 @@ Versioning; release tags use the `vX.Y.Z` form.
 
 ### Changed
 
+- The header shows the JDDC app icon in place of the orange "JD" mark.
+- Unused source artwork removed from the repository.
 - Documentation consolidated. `ROADMAP.md` now lists open work only, `docs/DECISIONS.md` records design
   decisions, and `docs/GPB.md` documents every known `.gpb` format with its sources. The older planning
   documents they replace were removed.

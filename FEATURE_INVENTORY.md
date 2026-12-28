@@ -12,7 +12,7 @@ material behind `public/user-guide.html`, and stands on its own as a developer r
 ## Part 1: App Shell & Global Controls
 
 ### Main Window
-- **App title/subtitle** — "Joint Domain Data Compiler" / "TSPI flight-data conversion & analysis workbench" (static branding)
+- **App logo and title/subtitle** — the app icon, then "Joint Domain Data Compiler" / "TSPI flight-data conversion & analysis workbench" (static branding)
 - **Spinner** — displayed next to status light while async operations (import/analysis/build) are in progress; shows operation text ("Analyzing…", "Building dataset…", "Parsing…")
 - **StatusLight** — persistent indicator: `idle` ("No datasets loaded"), `busy` ("Working"), `ok` ("Ready", shows dataset count), `warn` (N warnings), `error` (N errors); precedence: errors > warnings > ok
 - **Release info button** (`v<version>`, next to the **?** help button) — opens a modal dialog
