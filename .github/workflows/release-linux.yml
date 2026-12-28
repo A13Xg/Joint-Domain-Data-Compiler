@@ -1,11 +1,9 @@
 name: Release (Linux)
 
 # Publishes only the Linux AppImage and .deb into the `v<version>` release.
-# Triggered by a `linux-v*` tag, or manually on demand.
+# Started by hand only.
 
 on:
-  push:
-    tags: ['linux-v*']
   workflow_dispatch:
     inputs:
       version:

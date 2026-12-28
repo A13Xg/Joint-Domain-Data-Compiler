@@ -99,29 +99,33 @@ check('Build artifacts are retained for one day', reusableWorkflow.includes('ret
 check('Every platform publishes into the shared v<version> release', reusableWorkflow.includes('tag_name: v${{ needs.setup.outputs.version }}'))
 
 const callers = [
-  ['.github/workflows/release-linux.yml', '["linux"]', 'linux-v*'],
-  ['.github/workflows/release-windows.yml', '["windows"]', 'win-v*'],
-  ['.github/workflows/release-macos.yml', '["macos"]', 'mac-v*'],
+  ['.github/workflows/release-linux.yml', '["linux"]'],
+  ['.github/workflows/release-windows.yml', '["windows"]'],
+  ['.github/workflows/release-macos.yml', '["macos"]'],
 ] as const
 
-for (const [path, platforms, tag] of callers) {
+for (const [path, platforms] of callers) {
   const workflow = await readFile(path, 'utf8')
   check(`${path} delegates to the reusable release workflow`, workflow.includes('uses: ./.github/workflows/_release.yml'))
   check(`${path} requests ${platforms}`, workflow.includes(`platforms: '${platforms}'`))
-  check(`${path} triggers on the ${tag} tag and on demand`, workflow.includes(`tags: ['${tag}']`) && workflow.includes('workflow_dispatch:'))
 }
 
 // release.yml is the only caller whose platform set is conditional, so it is
 // checked on its own rather than through the loop above. The point of the
-// condition is cost: a mac runner bills at 10x, and a `v*` tag must never
-// start one unattended. Everything below asserts that a tag cannot.
+// condition is cost: a mac runner bills at 10x, so it must be asked for.
 const taggedRelease = await readFile('.github/workflows/release.yml', 'utf8')
 const releaseCallerFiles = ['.github/workflows/release.yml', ...callers.map(([file]) => file)]
 check('release.yml delegates to the reusable release workflow', taggedRelease.includes('uses: ./.github/workflows/_release.yml'))
-check('release.yml triggers on the v* tag and on demand', taggedRelease.includes("tags: ['v*']") && taggedRelease.includes('workflow_dispatch:'))
+// Packages are built only when someone asks: no push, tag or schedule may start one.
+for (const path of releaseCallerFiles) {
+  const workflow = await readFile(path, 'utf8')
+  const triggers = /^on:\n((?:[ ]+.*\n|\n)*)/m.exec(workflow)?.[1] ?? ''
+  const events = [...triggers.matchAll(/^ {2}([\w-]+):/gm)].map((match) => match[1])
+  check(`${path} is started by hand only`, events.join() === 'workflow_dispatch', events.join())
+}
 check('release.yml builds Linux and Windows by default', taggedRelease.includes('\'["linux","windows"]\''))
 check('release.yml adds macOS only behind the manual include_macos input', /inputs\.include_macos\s*&&\s*'\["linux","windows","macos"\]'/.test(taggedRelease))
-check('A v* tag cannot request macOS unconditionally', !/platforms:\s*'\[[^\]]*macos[^\]]*\]'/.test(taggedRelease))
+check('release.yml never requests macOS unconditionally', !/platforms:\s*'\[[^\]]*macos[^\]]*\]'/.test(taggedRelease))
 check('The macOS dispatch input defaults to off', /include_macos:[\s\S]*?default: false/.test(taggedRelease))
 
 // No workflow may upload debug artifacts; the storage quota is 500 MB.
@@ -159,7 +163,7 @@ try {
   await rm(fixtureDirectory, { recursive: true, force: true })
 }
 
-// README platform badges. Packaging runs on `v*` tags, so the badges are pinned
+// README platform badges. Packaging is run by hand on `v*` tags, so the badges are pinned
 // to the release tag; a `branch=main` badge only sees stale manual runs and read
 // "failing" for a month of green releases. Tags are only cut on a minor/major bump (the
 // patch-bump hook never tags), so badges track `v<major>.<minor>.0`, not the patch.

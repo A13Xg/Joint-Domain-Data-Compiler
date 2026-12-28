@@ -40,18 +40,18 @@ const PLATFORM_CONFIG = {
 
 export const ALL_PLATFORMS = Object.keys(PLATFORM_CONFIG)
 
-// What a `v*` tag builds without being asked twice. macOS is deliberately not
+// What the Release workflow builds by default. macOS is deliberately not
 // here: those runners bill at 10x on GitHub Free, so macOS is published
 // deliberately -- by dispatching Release with `include_macos`, or by the
 // Release (macOS) workflow -- into the same `v<version>` release either way.
 export const DEFAULT_PLATFORMS = ['linux', 'windows']
 
-// Whether this run covers everything the automatic release publishes -- not
+// Whether this run covers everything the default release publishes -- not
 // whether it covers every platform that exists. It decides which name the
 // checksum manifest takes: the release's canonical `SHA256SUMS.txt`, or a
 // scoped `SHA256SUMS-partial-*.txt` set aside beside it. A later macOS-only
 // run has to take the partial name so it cannot overwrite the manifest the
-// tagged build already published.
+// default build already published.
 export function isFullRelease(platforms) {
   return DEFAULT_PLATFORMS.every((platform) => platforms.includes(platform))
 }

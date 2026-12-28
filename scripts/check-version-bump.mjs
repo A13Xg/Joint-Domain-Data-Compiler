@@ -1,13 +1,12 @@
 // Decides whether a push to `main` should be auto-tagged for release.
 //
 // The policy: a release is never built just because main moved. It is built
-// only when asked for by hand (workflow_dispatch, or pushing a `v*`/`win-v*`/
-// `mac-v*`/`linux-v*` tag directly) or when the developer deliberately bumps
-// the version's major or minor component -- the "manual change by the dev"
-// step in the versioning scheme described in CONTRIBUTING.md. A patch-only
-// change (the auto-increment every commit gets from the pre-commit hook in
-// bump-patch-version.mjs) never tags, which is what keeps CI's "Quality
-// Gates" and the expensive packaging workflows separate.
+// only when a release workflow is started by hand. This only decides whether CI creates the
+// tag to release from, which it does when the developer deliberately bumps the
+// version's major or minor component -- the "manual change by the dev" step in
+// the versioning scheme described in CONTRIBUTING.md. A patch-only change (the
+// auto-increment every commit gets from the pre-commit hook in
+// bump-patch-version.mjs) never tags.
 import { basename } from 'node:path'
 import { parseVersion } from './version-format.mjs'
 

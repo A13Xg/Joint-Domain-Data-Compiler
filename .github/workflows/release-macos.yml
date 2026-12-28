@@ -1,13 +1,11 @@
 name: Release (macOS)
 
 # Publishes only the macOS .dmg and .zip into the `v<version>` release.
-# Triggered by a `mac-v*` tag, or manually on demand.
+# Started by hand only.
 # macOS runners bill at 10x minutes on GitHub Free, which makes this by far
 # the most expensive release path -- run it deliberately.
 
 on:
-  push:
-    tags: ['mac-v*']
   workflow_dispatch:
     inputs:
       version:
