@@ -139,14 +139,17 @@ rmSync(root, { recursive: true, force: true })
 // --- the temp folder: some locked-down installs forbid writing to %TEMP% ---
 {
   const userData = join(root, 'temp-userdata')
+  // These checks are about the fallback itself; a checkout's path is often too
+  // deep for a Unix lock socket, which the socket checks below cover separately.
+  const platform = 'win32'
   const goodTemp = join(root, 'temp-good')
   mkdirSync(goodTemp, { recursive: true })
-  const kept = chooseTempDir({ systemTemp: goodTemp, userDataDir: userData, env: {} })
+  const kept = chooseTempDir({ systemTemp: goodTemp, userDataDir: userData, env: {} , platform })
   check('a writable system temp folder is kept', kept.dir === goodTemp && kept.redirected === false)
   check('the writability probe leaves nothing behind', readdirSync(goodTemp).length === 0)
 
   const missingTemp = join(root, 'temp-missing', 'nested')
-  const fallback = chooseTempDir({ systemTemp: missingTemp, userDataDir: userData, env: {} })
+  const fallback = chooseTempDir({ systemTemp: missingTemp, userDataDir: userData, env: {} , platform })
   check('an unusable system temp folder falls back to <userData>/tmp',
     fallback.redirected === true && fallback.dir === join(userData, APP_TEMP_DIR_NAME) && existsSync(fallback.dir))
   check('the fallback says why', /not writable/.test(fallback.reason ?? '') && fallback.reason.includes(missingTemp))
@@ -157,15 +160,27 @@ rmSync(root, { recursive: true, force: true })
   mkdirSync(lockedTemp, { recursive: true })
   chmodSync(lockedTemp, 0o555)
   if (!isWritableDir(lockedTemp).writable) {
-    const locked = chooseTempDir({ systemTemp: lockedTemp, userDataDir: userData, env: {} })
+    const locked = chooseTempDir({ systemTemp: lockedTemp, userDataDir: userData, env: {} , platform })
     check('a read-only system temp folder falls back to <userData>/tmp', locked.redirected === true && locked.dir === join(userData, APP_TEMP_DIR_NAME))
   } else {
     console.log('  [SKIP] read-only folder check: this user can write to a 0555 folder')
   }
   chmodSync(lockedTemp, 0o755)
 
+  // Chromium aborts at launch, off Windows, if its lock socket path under the
+  // temp folder does not fit a Unix socket address. Found by launching for real.
+  const deep = join(root, 'x'.repeat(90))
+  const ignored = chooseTempDir({ systemTemp: goodTemp, userDataDir: userData, env: { JDDC_TEMP_DIR: deep }, platform: 'linux' })
+  check('off Windows a JDDC_TEMP_DIR too long for the lock socket is ignored, with a reason',
+    ignored.redirected === false && ignored.dir === goodTemp && /too long/.test(ignored.reason ?? '') && !existsSync(deep))
+  const deepFallback = chooseTempDir({ systemTemp: missingTemp, userDataDir: deep, env: {}, platform: 'darwin' })
+  check('off Windows a fallback too long for the lock socket is not used, with a reason',
+    deepFallback.redirected === false && /not writable/.test(deepFallback.reason ?? '') && /too long/.test(deepFallback.reason ?? ''))
+  const deepWindows = chooseTempDir({ systemTemp: goodTemp, userDataDir: userData, env: { JDDC_TEMP_DIR: deep }, platform: 'win32' })
+  check('on Windows a long JDDC_TEMP_DIR is fine: no socket lives there', deepWindows.redirected === true && deepWindows.dir === resolve(deep))
+
   const forced = join(root, 'temp-forced')
-  const override = chooseTempDir({ systemTemp: goodTemp, userDataDir: userData, env: { JDDC_TEMP_DIR: forced } })
+  const override = chooseTempDir({ systemTemp: goodTemp, userDataDir: userData, env: { JDDC_TEMP_DIR: forced } , platform })
   check('JDDC_TEMP_DIR forces and creates a folder even when temp works',
     override.redirected === true && override.dir === resolve(forced) && existsSync(forced))
 }

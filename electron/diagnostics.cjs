@@ -184,23 +184,41 @@ function isWritableDir(dir) {
   }
 }
 
+// Off Windows, Chromium's single-instance lock puts a Unix socket at
+// <temp>/scoped_dirXXXXXX/SingletonSocket and aborts the whole process if that
+// path does not fit sockaddr_un (108 bytes on Linux, 104 on macOS). A temp
+// folder whose socket would not fit is never chosen.
+const MAX_POSIX_SOCKET_PATH = 103
+function singletonSocketFits(dir, platform) {
+  if (platform === 'win32') return true
+  return Buffer.byteLength(path.join(dir, 'scoped_dirXXXXXX', 'SingletonSocket')) <= MAX_POSIX_SOCKET_PATH
+}
+
 /**
  * Which folder the app, and Chromium under it, should use for temporary files.
  * The system temp folder when it works; otherwise <userData>/tmp. JDDC_TEMP_DIR
  * forces a folder, like JDDC_LOG_DIR does for the log. The folder is created.
  * `redirected` says whether TEMP/TMP must be pointed away from `systemTemp`.
  */
-function chooseTempDir({ systemTemp, userDataDir, env = {} }) {
+function chooseTempDir({ systemTemp, userDataDir, env = {}, platform = process.platform }) {
+  const tooLong = (dir) => `${dir} is too long a path for Chromium's lock socket on this platform`
   if (env.JDDC_TEMP_DIR) {
     const dir = path.resolve(env.JDDC_TEMP_DIR)
+    if (!singletonSocketFits(dir, platform)) {
+      return { dir: systemTemp, redirected: false, reason: `JDDC_TEMP_DIR ignored: ${tooLong(dir)}` }
+    }
     fs.mkdirSync(dir, { recursive: true })
     return { dir, redirected: true, reason: 'JDDC_TEMP_DIR is set' }
   }
   const system = isWritableDir(systemTemp)
   if (system.writable) return { dir: systemTemp, redirected: false, reason: null }
   const dir = path.join(userDataDir, APP_TEMP_DIR_NAME)
+  const why = `the system temp folder ${systemTemp} is not writable (${system.error})`
+  if (!singletonSocketFits(dir, platform)) {
+    return { dir: systemTemp, redirected: false, reason: `${why}, and ${tooLong(dir)}` }
+  }
   fs.mkdirSync(dir, { recursive: true })
-  return { dir, redirected: true, reason: `the system temp folder ${systemTemp} is not writable (${system.error})` }
+  return { dir, redirected: true, reason: why }
 }
 
 module.exports = {
