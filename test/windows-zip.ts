@@ -10,7 +10,7 @@ import { randomBytes } from 'node:crypto'
 import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { crc32, inflateRawSync } from 'node:zlib'
-import { LAUNCHER_FILE_NAME, README_TEXT, unixPermissions, windowsZipName, writeZip } from '../scripts/package-zip.mjs'
+import { LAUNCHER_FILE_NAME, MAX_ENTRY_PATH_LENGTH, README_TEXT, unixPermissions, windowsZipName, writeZip } from '../scripts/package-zip.mjs'
 
 let failures = 0
 function check(name: string, condition: boolean, detail = ''): void {
@@ -31,7 +31,13 @@ const files: Record<string, Buffer> = {
   'empty.txt': Buffer.alloc(0),
   'ünïcödé name.txt': Buffer.from('utf-8 names survive'),
 }
-for (const [name, data] of Object.entries(files)) writeFileSync(join(source, name), data)
+// Modes are set explicitly: off Windows the real bits are recorded, and a
+// default ACL (as on a Codespace's /workspaces) can make new files 0666
+// whatever the umask, which is not what this check is about.
+for (const [name, data] of Object.entries(files)) {
+  writeFileSync(join(source, name), data)
+  chmodSync(join(source, name), 0o644)
+}
 chmodSync(join(source, 'JointDomainDataCompiler.exe'), 0o755)
 
 const zipPath = join(root, 'out', windowsZipName('Joint Domain Data Compiler', '1.2.3'))
@@ -81,6 +87,18 @@ for (const entry of entries) {
 check('local headers, sizes and CRCs agree with the central directory', localHeadersAgree)
 for (const [name, data] of Object.entries(files)) {
   check(`round-trips ${name}`, contents.get(name)?.equals(data) === true)
+}
+{
+  // Explorer cannot extract a path past MAX_PATH, so an entry that eats the
+  // budget for the destination folder must stop the build.
+  const deepSource = join(root, 'deep-source')
+  const deepDir = join(deepSource, 'resources', 'x'.repeat(MAX_ENTRY_PATH_LENGTH))
+  mkdirSync(deepDir, { recursive: true })
+  writeFileSync(join(deepDir, 'f.txt'), 'x')
+  let refused = ''
+  try { writeZip(deepSource, join(root, 'out', 'deep.zip'), 'Joint Domain Data Compiler') } catch (error) { refused = String(error) }
+  check('an entry path too long to extract on Windows stops the build', /would not extract on Windows/.test(refused), refused.slice(0, 120))
+  check('the path budget leaves over 100 characters for the extract folder', MAX_ENTRY_PATH_LENGTH <= 160)
 }
 check('the README is placed beside the executable', contents.get('README.txt')?.toString('utf8') === README_TEXT)
 check('the README tells people to extract before running', /Extract All/.test(README_TEXT) && /cannot run from inside the \.zip/.test(README_TEXT))

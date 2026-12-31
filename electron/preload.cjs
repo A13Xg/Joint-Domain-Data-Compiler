@@ -28,6 +28,9 @@ const IPC_CHANNELS = Object.freeze({
   recoveryDiscard: 'recovery:discard',
   recoveryRead: 'recovery:read',
   recoveryWrite: 'recovery:write',
+  shortcutsStatus: 'shortcuts:status',
+  shortcutsCreate: 'shortcuts:create',
+  shortcutsRemove: 'shortcuts:remove',
 })
 
 contextBridge.exposeInMainWorld('jointDomainCompiler', {
@@ -79,5 +82,13 @@ contextBridge.exposeInMainWorld('jointDomainCompiler', {
     clear: () => ipcRenderer.invoke(IPC_CHANNELS.recoveryClear),
     discard: () => ipcRenderer.invoke(IPC_CHANNELS.recoveryDiscard),
     acknowledge: () => ipcRenderer.invoke(IPC_CHANNELS.recoveryAcknowledge),
+  },
+  // Start menu and desktop shortcuts for a copy extracted from the Windows zip.
+  // No arguments: the main process decides what may be written where, so the
+  // renderer cannot aim a shortcut at anything.
+  shortcuts: {
+    status: () => ipcRenderer.invoke(IPC_CHANNELS.shortcutsStatus),
+    create: () => ipcRenderer.invoke(IPC_CHANNELS.shortcutsCreate),
+    remove: () => ipcRenderer.invoke(IPC_CHANNELS.shortcutsRemove),
   },
 })

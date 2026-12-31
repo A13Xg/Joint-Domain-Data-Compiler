@@ -4,12 +4,14 @@
 // console, and a GPU that wedges before first paint leaves only a process in
 // Task Manager. These are exercised against real directories on disk.
 import { createRequire } from 'node:module'
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, utimesSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
 const {
   APP_TEMP_DIR_NAME,
+  REPORT_SCRATCH_PREFIX,
   chooseTempDir,
+  sweepStaleScratch,
   isWritableDir,
   LAUNCH_STATE_FILE_NAME,
   LOG_FILE_NAME,
@@ -183,6 +185,25 @@ rmSync(root, { recursive: true, force: true })
   const override = chooseTempDir({ systemTemp: goodTemp, userDataDir: userData, env: { JDDC_TEMP_DIR: forced } , platform })
   check('JDDC_TEMP_DIR forces and creates a folder even when temp works',
     override.redirected === true && override.dir === resolve(forced) && existsSync(forced))
+}
+
+// --- stale report scratch files: a crash mid-render can leave one behind ---
+{
+  const dir = join(root, 'scratch')
+  mkdirSync(dir, { recursive: true })
+  const now = Date.now()
+  const old = join(dir, `${REPORT_SCRATCH_PREFIX}old.html`)
+  const fresh = join(dir, `${REPORT_SCRATCH_PREFIX}fresh.html`)
+  const unrelated = join(dir, 'chromium-file.tmp')
+  for (const file of [old, fresh, unrelated]) writeFileSync(file, 'x')
+  const twoHoursAgo = (now - 2 * 60 * 60 * 1000) / 1000
+  utimesSync(old, twoHoursAgo, twoHoursAgo)
+  utimesSync(unrelated, twoHoursAgo, twoHoursAgo)
+  const removed = sweepStaleScratch(dir, { now })
+  check('a report scratch file older than an hour is removed', removed === 1 && !existsSync(old))
+  check('a recent one is kept: another launch may still be rendering it', existsSync(fresh))
+  check('files that are not report scratch files are never touched', existsSync(unrelated))
+  check('a missing folder is not an error', sweepStaleScratch(join(root, 'no-such-folder')) === 0)
 }
 
 rmSync(root, { recursive: true, force: true })

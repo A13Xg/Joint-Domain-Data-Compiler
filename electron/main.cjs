@@ -25,7 +25,9 @@ const {
 } = require('./security.cjs')
 const {
   APP_TEMP_DIR_NAME,
+  REPORT_SCRATCH_PREFIX,
   chooseTempDir,
+  sweepStaleScratch,
   createFileLog,
   decideRendering,
   mirrorConsole,
@@ -39,6 +41,14 @@ const {
   readRecoveryFile,
   writeRecoveryFile,
 } = require('./recovery.cjs')
+const {
+  classifyShortcut,
+  mayRemove,
+  mayWrite,
+  shortcutDetails,
+  shortcutLocations,
+  zipCopyLayout,
+} = require('./shortcuts.cjs')
 
 // The launch log. Opened before anything else can fail, because a packaged
 // Windows build has no console: until this existed, every warning and fatal
@@ -70,13 +80,14 @@ if (tempChoice.redirected) {
   if (process.platform !== 'win32') process.env.TMPDIR = tempChoice.dir
   app.setPath('temp', tempChoice.dir)
 }
+const staleReports = sweepStaleScratch(path.join(userDataDir, APP_TEMP_DIR_NAME))
 launchLog.info([
   `electron ${process.versions.electron}, chrome ${process.versions.chrome}, node ${process.versions.node}`,
   `os ${process.platform} ${os.release()} ${process.arch}, ${Math.round(os.totalmem() / 1024 ** 3)} GB RAM, ${os.cpus().length} CPUs`,
   `packaged ${app.isPackaged}, executable ${process.execPath}`,
   `arguments ${JSON.stringify(process.argv.slice(1))}`,
   `userData ${userDataDir}`,
-  `temp ${tempChoice.dir}${tempChoice.redirected ? ` (redirected: ${tempChoice.reason})` : tempChoice.reason ? ` (${tempChoice.reason})` : ''}`,
+  `temp ${tempChoice.dir}${tempChoice.redirected ? ` (redirected: ${tempChoice.reason})` : tempChoice.reason ? ` (${tempChoice.reason})` : ''}${staleReports > 0 ? `; removed ${staleReports} stale report scratch file(s)` : ''}`,
   // Set by electron-builder's portable launcher, which extracts the whole app
   // into %TEMP% on every launch before this process exists.
   process.env.PORTABLE_EXECUTABLE_FILE ? `portable launcher ${process.env.PORTABLE_EXECUTABLE_FILE}` : 'not launched by the portable launcher',
@@ -1492,7 +1503,7 @@ async function renderReportPdf(html) {
   const text = reportHtmlText(html)
   const scratchDir = path.join(userDataDir, APP_TEMP_DIR_NAME)
   fs.mkdirSync(scratchDir, { recursive: true })
-  const tempPath = path.join(scratchDir, `jddc-report-${crypto.randomUUID()}.html`)
+  const tempPath = path.join(scratchDir, `${REPORT_SCRATCH_PREFIX}${crypto.randomUUID()}.html`)
   fs.writeFileSync(tempPath, text, 'utf8')
   const renderer = new BrowserWindow({
     show: false,
@@ -1510,6 +1521,63 @@ async function renderReportPdf(html) {
     if (!renderer.isDestroyed()) renderer.destroy()
     fs.rmSync(tempPath, { force: true })
   }
+}
+
+// Start menu and desktop shortcuts for a copy extracted from the zip, which,
+// unlike the installer, makes none. Offered only to such a copy; see
+// electron/shortcuts.cjs for what may be overwritten or removed.
+function shortcutStatus() {
+  const layout = zipCopyLayout({ execPath: process.execPath, platform: process.platform, isPackaged: app.isPackaged, env: process.env })
+  if (!layout) return { available: false, folder: null, items: [] }
+  const items = shortcutLocations({ appDataDir: app.getPath('appData'), desktopDir: app.getPath('desktop') }).map((location) => {
+    let link = null
+    if (fs.existsSync(location.path)) {
+      try {
+        const read = shell.readShortcutLink(location.path)
+        link = { target: read.target, description: read.description }
+      } catch {
+        // Unreadable: treat as another copy's, so it is never overwritten or removed.
+        return { ...location, state: 'other', target: null, link: null }
+      }
+    }
+    const state = classifyShortcut({ link, launcher: layout.launcher, targetExists: Boolean(link?.target) && fs.existsSync(link.target) })
+    return { ...location, state, target: link?.target ?? null, link }
+  })
+  return { available: true, folder: layout.folder, layout, items }
+}
+
+const publicShortcutStatus = ({ available, folder, items }) => ({
+  available,
+  folder,
+  items: items.map(({ id, label, path: itemPath, state, target }) => ({ id, label, path: itemPath, state, target })),
+})
+
+function registerShortcutIpc() {
+  ipcMain.handle(IPC_CHANNELS.shortcutsStatus, async () => publicShortcutStatus(shortcutStatus()))
+  ipcMain.handle(IPC_CHANNELS.shortcutsCreate, async () => {
+    const status = shortcutStatus()
+    if (!status.available) throw new Error('Shortcuts are only offered to a copy extracted from the zip')
+    const failed = []
+    for (const item of status.items) {
+      if (!mayWrite(item.state)) continue
+      fs.mkdirSync(path.dirname(item.path), { recursive: true })
+      const ok = shell.writeShortcutLink(item.path, item.state === 'missing' ? 'create' : 'replace', shortcutDetails(status.layout, APP_USER_MODEL_ID))
+      launchLog.info(`Shortcuts: ${ok ? 'wrote' : 'could not write'} ${item.path} -> ${status.layout.launcher}`)
+      if (!ok) failed.push(item.label)
+    }
+    if (failed.length > 0) throw new Error(`Could not write the ${failed.join(' and ')} shortcut`)
+    return publicShortcutStatus(shortcutStatus())
+  })
+  ipcMain.handle(IPC_CHANNELS.shortcutsRemove, async () => {
+    const status = shortcutStatus()
+    if (!status.available) throw new Error('Shortcuts are only offered to a copy extracted from the zip')
+    for (const item of status.items) {
+      if (!mayRemove(item.state, item.link)) continue
+      fs.rmSync(item.path, { force: true })
+      launchLog.info(`Shortcuts: removed ${item.path}`)
+    }
+    return publicShortcutStatus(shortcutStatus())
+  })
 }
 
 function registerReportPdfIpc() {
@@ -1756,6 +1824,7 @@ function startApplication() {
     registerWindowStateIpc()
     registerUserGuideIpc()
     registerReportPdfIpc()
+    registerShortcutIpc()
     registerSuiteIpc()
 
     tracePhase('startup services registered')

@@ -18,6 +18,23 @@ export interface RecoveryEntry {
   modifiedAt: number
 }
 
+/** One shortcut location (Start menu or desktop) for a copy extracted from the Windows zip. */
+export interface DesktopShortcut {
+  id: 'startMenu' | 'desktop'
+  label: string
+  path: string
+  /** missing; ours (points at this copy); dead (points at nothing); other (another working copy's — never touched). */
+  state: 'missing' | 'ours' | 'dead' | 'other'
+  target: string | null
+}
+
+export interface DesktopShortcutStatus {
+  /** True only for a copy extracted from the Windows zip; the installer makes its own shortcuts. */
+  available: boolean
+  folder: string | null
+  items: DesktopShortcut[]
+}
+
 export interface JointDomainCompilerDesktopApi {
   platform: string
   isDesktop: boolean
@@ -58,6 +75,14 @@ export interface JointDomainCompilerDesktopApi {
     discard: () => Promise<void>
     /** Marks the pending snapshot as restored. */
     acknowledge: () => Promise<void>
+  }
+  /** Start menu and desktop shortcuts for a copy extracted from the Windows zip. */
+  shortcuts?: {
+    status: () => Promise<DesktopShortcutStatus>
+    /** Writes or repairs ours; leaves another copy's shortcut alone. Resolves with the new status. */
+    create: () => Promise<DesktopShortcutStatus>
+    /** Removes only shortcuts this copy wrote. Resolves with the new status. */
+    remove: () => Promise<DesktopShortcutStatus>
   }
 }
 

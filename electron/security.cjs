@@ -40,6 +40,9 @@ const IPC_CHANNELS = Object.freeze({
   recoveryDiscard: 'recovery:discard',
   recoveryRead: 'recovery:read',
   recoveryWrite: 'recovery:write',
+  shortcutsStatus: 'shortcuts:status',
+  shortcutsCreate: 'shortcuts:create',
+  shortcutsRemove: 'shortcuts:remove',
 })
 
 // Dev already allows a `?app=` suffix without special-casing it: `DEV_ORIGIN +

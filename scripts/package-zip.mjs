@@ -30,6 +30,12 @@ import { crc32, deflateRawSync } from 'node:zlib'
 export const LAUNCHER_FILE_NAME = 'Joint Domain Data Compiler.exe'
 const ZIP32_LIMIT = 0xffffffff
 const MAX_ENTRIES = 0xffff
+// Explorer's "Extract All" fails on any path past MAX_PATH (260 characters).
+// Keeping every entry inside this budget leaves the rest -- over 100
+// characters -- for whatever folder people extract into. Today's longest entry
+// is about 75; a dependency that buries a file deep would push past it, and
+// the build refuses rather than ship a zip that will not extract.
+export const MAX_ENTRY_PATH_LENGTH = 150
 
 export const README_TEXT = [
   'Joint Domain Data Compiler',
@@ -43,8 +49,10 @@ export const README_TEXT = [
   'zip first (right-click the .zip > Extract All...), then run it from the',
   'extracted folder. Any location you can write to works, including a USB drive.',
   '',
-  'This copy does not need the Windows temporary folder. If the installer will',
-  'not run on this computer because writing to %TEMP% is blocked, use this zip.',
+  'This copy is built to run without the Windows temporary folder. If the',
+  'installer will not run on this computer because writing to %TEMP% is',
+  'blocked, use this zip instead. To add Start menu and desktop shortcuts for',
+  'this folder, open Settings in the app and choose "Add shortcuts".',
   '',
   'Settings, the overlay library and logs are kept in your user profile',
   '(%APPDATA%\\joint-domain-data-compiler), not in this folder, so replacing the',
@@ -129,6 +137,10 @@ export function writeZip(sourceDir, outFile, rootName, extraFiles = [], { appFol
     ...extraFiles.map(({ name, data }) => ({ name: `${rootName}/${name}`, directory: false, data: Buffer.from(data), mtime: new Date(), mode: 0o644 })),
   ]
   if (items.length > MAX_ENTRIES) throw new Error(`Too many entries for a zip without ZIP64: ${items.length}`)
+  const tooLong = items.filter((item) => item.name.replace(/\/$/, '').length > MAX_ENTRY_PATH_LENGTH)
+  if (tooLong.length > 0) {
+    throw new Error(`Zip entry paths longer than ${MAX_ENTRY_PATH_LENGTH} characters would not extract on Windows: ${tooLong.slice(0, 3).map((item) => item.name).join(', ')}`)
+  }
 
   const fd = openSync(outFile, 'w')
   const central = []

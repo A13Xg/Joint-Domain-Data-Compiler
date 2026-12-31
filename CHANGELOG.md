@@ -3,7 +3,15 @@
 Notable user-facing and operational changes are recorded here. This project follows Semantic
 Versioning; release tags use the `vX.Y.Z` form.
 
-## 0.10.3 - 2026-12-31
+## 0.11.0 - 2026-12-31
+
+### Added
+
+- **Start menu and desktop shortcuts for the zip copy.** A Windows copy extracted from the zip now has a
+  *Desktop shortcuts* group in Settings: *Add shortcuts* creates both, with the same icon and taskbar
+  grouping as the installer's; *Update shortcuts* repairs them after the folder moves; *Remove
+  shortcuts* takes away only the ones that copy made. A working shortcut belonging to another copy,
+  such as the installer's, is never changed. Only zip copies see the group.
 
 ### Changed
 
@@ -18,6 +26,11 @@ Versioning; release tags use the `vX.Y.Z` form.
 - The user guide, README and the zip's `README.txt` now say what to do when the installer cannot
   run because `%TEMP%` is blocked: the installer and the portable executable must unpack themselves
   there before any of their own code runs, so use the zip and extract it into any writable folder.
+  The user guide also gives the Command Prompt steps for starting the installer with `TMP`/`TEMP`
+  pointed at another folder, for anyone who has to use it.
+- A report scratch file left behind by a crash mid-render is removed at the next launch.
+- The Windows zip build refuses any file path long enough to break Explorer's *Extract All* in a
+  deep destination folder.
 
 ## 0.10.0 - 2026-12-28
 

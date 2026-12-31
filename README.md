@@ -5,8 +5,8 @@
      on `v*` tags by hand, so a `branch=main` badge only ever sees stale manual runs and
      reads "failing" while every release is green. Bump the tag with package.json;
      test/release-integrity.ts fails if they drift. -->
-[![Windows package](https://img.shields.io/github/check-runs/A13Xg/Joint-Domain-Data-Compiler/v0.10.0?nameFilter=release%20%2F%20Package%20Windows&label=Windows%20v0.10.0)](https://github.com/A13Xg/Joint-Domain-Data-Compiler/releases/tag/v0.10.0)
-[![Linux package](https://img.shields.io/github/check-runs/A13Xg/Joint-Domain-Data-Compiler/v0.10.0?nameFilter=release%20%2F%20Package%20Linux&label=Linux%20v0.10.0)](https://github.com/A13Xg/Joint-Domain-Data-Compiler/releases/tag/v0.10.0)
+[![Windows package](https://img.shields.io/github/check-runs/A13Xg/Joint-Domain-Data-Compiler/v0.11.0?nameFilter=release%20%2F%20Package%20Windows&label=Windows%20v0.11.0)](https://github.com/A13Xg/Joint-Domain-Data-Compiler/releases/tag/v0.11.0)
+[![Linux package](https://img.shields.io/github/check-runs/A13Xg/Joint-Domain-Data-Compiler/v0.11.0?nameFilter=release%20%2F%20Package%20Linux&label=Linux%20v0.11.0)](https://github.com/A13Xg/Joint-Domain-Data-Compiler/releases/tag/v0.11.0)
 [![macOS package](https://img.shields.io/badge/macOS-built_on_demand-64748b)](https://github.com/A13Xg/Joint-Domain-Data-Compiler/actions/workflows/release-macos.yml)
 [![Runtime audit](https://img.shields.io/badge/runtime_audit-0_high%2Fcritical-15803d)](docs/DECISIONS.md#technology)
 
@@ -222,7 +222,9 @@ Configured targets:
   shows the splash the instant it is double-clicked, before Windows has loaded the app itself.
   The zip is also the option for machines that block writing to `%TEMP%`: the installer and the
   portable executable both unpack themselves there before any of their own code runs, so neither
-  can work around it, while an extracted zip runs from whatever folder it is in. The app itself
+  can work around it (short of starting them with `TMP`/`TEMP` pointed at another folder; see the
+  user guide), while an extracted zip runs from whatever folder it is in, and can add its own Start
+  menu and desktop shortcuts from Settings. The app itself
   falls back to `<userData>\tmp` for its own temporary files when the system folder is not
   writable (`JDDC_TEMP_DIR` picks the folder explicitly).
 - Linux: AppImage and DEB.

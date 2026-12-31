@@ -221,9 +221,34 @@ function chooseTempDir({ systemTemp, userDataDir, env = {}, platform = process.p
   return { dir, redirected: true, reason: why }
 }
 
+// A crash mid-render can leave a report scratch file behind despite the
+// `finally` that removes it. Only files older than `maxAgeMs` go, so a second
+// launch never pulls one out from under a render still in progress.
+const REPORT_SCRATCH_PREFIX = 'jddc-report-'
+function sweepStaleScratch(dir, { prefix = REPORT_SCRATCH_PREFIX, maxAgeMs = 60 * 60 * 1000, now = Date.now() } = {}) {
+  let removed = 0
+  let names
+  try { names = fs.readdirSync(dir) } catch { return 0 }
+  for (const name of names) {
+    if (!name.startsWith(prefix)) continue
+    const full = path.join(dir, name)
+    try {
+      const stat = fs.lstatSync(full)
+      if (!stat.isFile() || now - stat.mtimeMs < maxAgeMs) continue
+      fs.rmSync(full, { force: true })
+      removed++
+    } catch {
+      // Locked or already gone: the next launch tries again.
+    }
+  }
+  return removed
+}
+
 module.exports = {
   APP_TEMP_DIR_NAME,
+  REPORT_SCRATCH_PREFIX,
   chooseTempDir,
+  sweepStaleScratch,
   isWritableDir,
   LAUNCH_PHASES,
   LAUNCH_STATE_FILE_NAME,

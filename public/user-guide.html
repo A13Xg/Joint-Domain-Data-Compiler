@@ -899,6 +899,7 @@ footer { border-top: 1px solid var(--line); margin-top: 40px; padding-top: 20px;
       <tr><td>Unit system</td><td>Metric (m, km, m/s) or aviation/marine (ft, NM, kn). Changes distance, altitude, and speed <em>readouts</em> only. Channel values keep their own units, and stored data, exports, and reports stay in metres and m/s.</td></tr>
       <tr><td>Default motion profile</td><td>Which profile Drop outliers and Fill gaps open on each session.</td></tr>
       <tr><td>Reset to defaults</td><td>Restores every setting above. Disabled when nothing differs from the defaults.</td></tr>
+      <tr><td>Desktop shortcuts</td><td>Shown only in a Windows copy extracted from the zip, which, unlike the installer, adds no shortcuts. <em>Add shortcuts</em> puts one in the Start menu and one on the desktop, both starting this folder's copy; the list above the buttons says what each location holds now. If you move the folder, the shortcuts point at nothing — press <em>Update shortcuts</em> from the new location. <em>Remove shortcuts</em> takes away only the ones this copy made. A working shortcut that belongs to another copy, such as the installer's, is never changed or removed.</td></tr>
     </tbody>
   </table></div>
 </section>
@@ -1023,7 +1024,7 @@ footer { border-top: 1px solid var(--line); margin-top: 40px; padding-top: 20px;
     <thead><tr><th>Download</th><th>Use it when</th></tr></thead>
     <tbody>
       <tr><td><code>…-Windows-x64-Setup.exe</code></td><td>You can install software. Fastest launches; adds Start menu and desktop shortcuts.</td></tr>
-      <tr><td><code>…-Windows-x64.zip</code></td><td>You cannot or would rather not install. Right-click the zip, choose <em>Extract All…</em>, then open the extracted <em>Joint Domain Data Compiler</em> folder and double-click <code>Joint Domain Data Compiler.exe</code>. Keep the <code>app</code> folder beside it — the program is in there — and do not run it from inside the zip. Launches as quickly as the installed copy.</td></tr>
+      <tr><td><code>…-Windows-x64.zip</code></td><td>You cannot or would rather not install, or the installer is blocked on your computer. Right-click the zip, choose <em>Extract All…</em>, then open the extracted <em>Joint Domain Data Compiler</em> folder and double-click <code>Joint Domain Data Compiler.exe</code>. Keep the <code>app</code> folder beside it — the program is in there — and do not run it from inside the zip. Launches as quickly as the installed copy. For Start menu and desktop shortcuts, use <a href="#settings">Settings → Desktop shortcuts</a>.</td></tr>
       <tr><td><code>…-Windows-x64-Portable.exe</code></td><td>You need a single file. It unpacks the whole app to a temporary folder on <em>every</em> launch, showing nothing while it does — several seconds before the splash appears. Prefer the zip.</td></tr>
     </tbody>
   </table></div>
@@ -1036,10 +1037,23 @@ footer { border-top: 1px solid var(--line); margin-top: 40px; padding-top: 20px;
   — often with <em>Error writing temporary file</em> — or are blocked outright, and no setting in
   them can change that. Use the <strong>zip</strong> instead: extract it into any folder you can
   write to (your Documents folder, another drive, a USB stick) and run it from there. It installs
-  nothing and never needs the temporary folder. If the app finds the temporary folder unusable,
-  it keeps its temporary files in <code>%APPDATA%\joint-domain-data-compiler\tmp</code> instead,
-  and the launch log says so on its <code>temp</code> line. To choose that folder yourself, set
-  <code>JDDC_TEMP_DIR</code> before starting the app.</p>
+  nothing and is built to run without the temporary folder: if the app finds that folder
+  unusable, it keeps its temporary files in <code>%APPDATA%\joint-domain-data-compiler\tmp</code>
+  instead, and the launch log says so on its <code>temp</code> line. To choose that folder
+  yourself, set <code>JDDC_TEMP_DIR</code> before starting the app. Shortcuts can be added from
+  <a href="#settings">Settings → Desktop shortcuts</a>.</p>
+  <p>If you must use the installer, you can point it at another folder you are allowed to write
+  to. Open a Command Prompt in the folder holding the download and run these lines one at a time
+  (the quotes matter: without them the folder name keeps a trailing space):</p>
+  <pre><code>mkdir D:\jddc-tmp
+set "TMP=D:\jddc-tmp"
+set "TEMP=D:\jddc-tmp"
+"Joint Domain Data Compiler-&lt;version&gt;-Windows-x64-Setup.exe"</code></pre>
+  <p>Use any writable folder in place of <code>D:\jddc-tmp</code>. Windows reads <code>TMP</code> before
+  <code>TEMP</code>, so set both. The same steps work for the portable executable, and the
+  uninstaller needs them too, because it also copies itself into the temporary folder. If
+  security policy blocks running programs from anywhere you can write to, this will not help;
+  ask whoever manages the computer, or use the zip from an allowed location.</p>
 
   <h3>The app takes a long time to start</h3>
   <p>On Windows the splash appears the instant you double-click, from a small launcher program,
