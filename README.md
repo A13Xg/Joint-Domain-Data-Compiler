@@ -220,6 +220,11 @@ Configured targets:
   executable unpacks the whole app into a temporary folder, silently, on every launch. The
   installer's shortcuts and the zip start a small native launcher (`launcher/Launcher.cs`) that
   shows the splash the instant it is double-clicked, before Windows has loaded the app itself.
+  The zip is also the option for machines that block writing to `%TEMP%`: the installer and the
+  portable executable both unpack themselves there before any of their own code runs, so neither
+  can work around it, while an extracted zip runs from whatever folder it is in. The app itself
+  falls back to `<userData>\tmp` for its own temporary files when the system folder is not
+  writable (`JDDC_TEMP_DIR` picks the folder explicitly).
 - Linux: AppImage and DEB.
 - macOS: DMG and ZIP.
 

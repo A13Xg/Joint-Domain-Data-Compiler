@@ -252,5 +252,25 @@ check('Oversized diagnostic bundle is rejected', rejects(() => diagnosticBundleT
   check('PDF save name falls back when empty or not text', safePdfName('') === 'report.pdf' && safePdfName(undefined) === 'report.pdf')
 }
 
+// Temporary files. Locked-down installs can forbid writing to %TEMP%, so the
+// main process must not reach for it directly: the only os.tmpdir() call is the
+// one that decides whether to redirect TEMP/TMP, and that decision is made
+// before Chromium is ready to start child processes.
+{
+  const tmpdirCalls = mainProcessSource.match(/os\.tmpdir\(\)/g) ?? []
+  const decision = mainProcessSource.indexOf('chooseTempDir({ systemTemp: os.tmpdir()')
+  // Two calls: the probe, and keeping the system folder if no replacement can be made.
+  check('main process reads os.tmpdir() only to decide on a redirect',
+    decision >= 0 && tmpdirCalls.length === 2 && mainProcessSource.lastIndexOf('os.tmpdir()') < mainProcessSource.indexOf('if (tempChoice.redirected)'))
+  check('TEMP and TMP are redirected before the app is ready',
+    /process\.env\.TEMP = tempChoice\.dir/.test(mainProcessSource) && /process\.env\.TMP = tempChoice\.dir/.test(mainProcessSource) &&
+    /app\.setPath\('temp', tempChoice\.dir\)/.test(mainProcessSource) &&
+    mainProcessSource.indexOf('if (tempChoice.redirected)') < mainProcessSource.indexOf('app.whenReady()'))
+  check('the launch log names the temp folder in use', /`temp \$\{tempChoice\.dir\}/.test(mainProcessSource))
+  const pdf = mainProcessSource.slice(mainProcessSource.indexOf('async function renderReportPdf'), mainProcessSource.indexOf('function registerReportPdfIpc'))
+  check('report PDF scratch file lives under userData, not the system temp folder',
+    /path\.join\(userDataDir, APP_TEMP_DIR_NAME\)/.test(pdf) && !/tmpdir|getPath\('temp'\)/.test(pdf) && /fs\.rmSync\(tempPath/.test(pdf))
+}
+
 console.log(`\n${failures === 0 ? 'ALL ELECTRON INTEGRATION CHECKS PASSED' : `${failures} CHECK(S) FAILED`}`)
 process.exit(failures === 0 ? 0 : 1)

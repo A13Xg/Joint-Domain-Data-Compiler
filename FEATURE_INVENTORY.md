@@ -852,7 +852,7 @@ No interactive controls; pure rendering driven by caller (RepairPreviewDialog).
 #### Actions
 - **"Cancel" button** — closes dialog; no download
 - **Escape key / backdrop click** — both close (no download)
-- **"Save PDF" button** — same report as PDF. Desktop: `saveReportPdf` IPC renders it in a hidden, script-disabled window via `printToPDF` (A4, CSS page size) from a temp file, then a native save dialog. Browser: opens the report in a new tab with the print dialog up; a blocked pop-up is reported as an error
+- **"Save PDF" button** — same report as PDF. Desktop: `saveReportPdf` IPC renders it in a hidden, script-disabled window via `printToPDF` (A4, CSS page size) from a scratch file in `<userData>/tmp` (never the system temp folder), then a native save dialog. Browser: opens the report in a new tab with the print dialog up; a blocked pop-up is reported as an error
 - **"Save HTML" button** — builds self-contained HTML analysis report
   - Title, generated timestamp, app version, datasets, bookmarks, operation records, overlays
   - Latest fusion run's report if fusion has run ≥1 time (only most recent)
@@ -979,6 +979,7 @@ Call-site labels:
 
 ### Launch Diagnostics and Recovery (0.9.0)
 - **Launch log** at `<userData>/logs/main.log` (Windows: `%APPDATA%\joint-domain-data-compiler\logs\main.log` — the folder is named from package.json `name`, not the product name), opened before anything else in `main.cjs` because a packaged Windows build has no console. Records versions, OS, executable, arguments, portable-launcher detection, every startup phase (always, not only under `JDDC_STARTUP_TRACE`), every main-process `console.*` line, workbench console warnings/errors, page load failures, preload errors, unresponsive/responsive renderers, child-process exits (GPU included), GPU feature status and devices. Rotated to `main.previous.log` past 2 MB at startup; `JDDC_LOG_DIR` overrides the folder. Every fatal dialog names the file
+- **Temp folder fallback** — at startup `chooseTempDir` (`electron/diagnostics.cjs`) probes the system temp folder by creating and removing a directory in it. If that fails (locked-down machines that block `%TEMP%`), or `JDDC_TEMP_DIR` is set, `TEMP`/`TMP` (and `TMPDIR` off Windows) and `app.getPath('temp')` are pointed at `<userData>/tmp` (or the override) before Chromium starts child processes. The launch log's `temp` line names the folder in use and why it was redirected
 - **Local crash dumps** via `crashReporter` with uploads off, in `<userData>/Crashpad`
 - **Single instance per profile.** A second launch hands off to the running copy, which acknowledges and brings its window forward (or reveals a still-hidden workbench). If the running copy does not acknowledge within 6 s, the new launch says so and offers to end it and start fresh
 - **Software-rendering fallback** (`electron/diagnostics.cjs` `decideRendering`). `launch-state.json` in userData records each launch's phase (`started` → `painted` → `ready`). A hardware launch that never painted makes the next launch use software rendering, and that choice is remembered once it succeeds; a GPU process crash is remembered the same way. A launch that painted and failed later is not treated as a GPU problem. `JDDC_GPU=on` / `JDDC_GPU=off` override; `--disable-gpu` is honoured

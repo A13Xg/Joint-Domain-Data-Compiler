@@ -24,6 +24,8 @@ const {
   safePdfName,
 } = require('./security.cjs')
 const {
+  APP_TEMP_DIR_NAME,
+  chooseTempDir,
   createFileLog,
   decideRendering,
   mirrorConsole,
@@ -50,12 +52,31 @@ const logDir = process.env.JDDC_LOG_DIR ? path.resolve(process.env.JDDC_LOG_DIR)
 const launchLog = createFileLog(logDir)
 mirrorConsole(launchLog)
 launchLog.info(`---- launch: Joint Domain Data Compiler ${app.getVersion()} ----`)
+
+// Temporary files. Locked-down installs can forbid writing to %TEMP%, which
+// should not stop a copy extracted from the zip. When the system folder cannot
+// be written, TEMP/TMP are pointed at <userData>/tmp before Chromium starts any
+// child process, so the GPU and renderer processes inherit it too. If even
+// that folder cannot be made, the system one is kept: no worse than before.
+let tempChoice
+try {
+  tempChoice = chooseTempDir({ systemTemp: os.tmpdir(), userDataDir, env: process.env })
+} catch (error) {
+  tempChoice = { dir: os.tmpdir(), redirected: false, reason: `could not create a replacement temp folder (${error instanceof Error ? error.message : String(error)})` }
+}
+if (tempChoice.redirected) {
+  process.env.TEMP = tempChoice.dir
+  process.env.TMP = tempChoice.dir
+  if (process.platform !== 'win32') process.env.TMPDIR = tempChoice.dir
+  app.setPath('temp', tempChoice.dir)
+}
 launchLog.info([
   `electron ${process.versions.electron}, chrome ${process.versions.chrome}, node ${process.versions.node}`,
   `os ${process.platform} ${os.release()} ${process.arch}, ${Math.round(os.totalmem() / 1024 ** 3)} GB RAM, ${os.cpus().length} CPUs`,
   `packaged ${app.isPackaged}, executable ${process.execPath}`,
   `arguments ${JSON.stringify(process.argv.slice(1))}`,
   `userData ${userDataDir}`,
+  `temp ${tempChoice.dir}${tempChoice.redirected ? ` (redirected: ${tempChoice.reason})` : tempChoice.reason ? ` (${tempChoice.reason})` : ''}`,
   // Set by electron-builder's portable launcher, which extracts the whole app
   // into %TEMP% on every launch before this process exists.
   process.env.PORTABLE_EXECUTABLE_FILE ? `portable launcher ${process.env.PORTABLE_EXECUTABLE_FILE}` : 'not launched by the portable launcher',
@@ -1460,14 +1481,18 @@ function registerDiagnosticIpc() {
   })
 }
 
-// HTML report -> PDF. The report is loaded from a temp FILE rather than a data:
-// URL (Chromium caps URLs at 2 MB, and a report with several datasets passes
-// that), in a window that is never shown and runs no script: the report has
-// none, and a generated document has no business executing any. The temp file
-// is removed whatever happens.
+// HTML report -> PDF. The report is loaded from a scratch FILE rather than a
+// data: URL (Chromium caps URLs at 2 MB, and a report with several datasets
+// passes that), in a window that is never shown and runs no script: the report
+// has none, and a generated document has no business executing any. The file
+// goes in the app's own <userData>/tmp, never the system temp folder, which
+// some locked-down machines do not let programs write to. It is removed
+// whatever happens.
 async function renderReportPdf(html) {
   const text = reportHtmlText(html)
-  const tempPath = path.join(os.tmpdir(), `jddc-report-${crypto.randomUUID()}.html`)
+  const scratchDir = path.join(userDataDir, APP_TEMP_DIR_NAME)
+  fs.mkdirSync(scratchDir, { recursive: true })
+  const tempPath = path.join(scratchDir, `jddc-report-${crypto.randomUUID()}.html`)
   fs.writeFileSync(tempPath, text, 'utf8')
   const renderer = new BrowserWindow({
     show: false,

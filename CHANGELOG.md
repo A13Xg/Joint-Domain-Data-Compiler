@@ -3,12 +3,21 @@
 Notable user-facing and operational changes are recorded here. This project follows Semantic
 Versioning; release tags use the `vX.Y.Z` form.
 
-## Unreleased
+## 0.10.3 - 2026-12-31
 
 ### Changed
 
 - Desktop packages are built only when a release workflow is started by hand. Pushing a version tag no
   longer starts one.
+- **The desktop app no longer needs a writable system temp folder.** Some managed Windows machines do
+  not let programs write to `%TEMP%`. At startup the app now checks, and if it cannot write there it
+  keeps its temporary files in `%APPDATA%\joint-domain-data-compiler\tmp` instead, for Chromium's
+  helper processes too. `JDDC_TEMP_DIR` chooses the folder explicitly, and the launch log's `temp`
+  line says which one is in use. Saving a report as PDF now always writes its short-lived scratch
+  file there, never to the system temp folder.
+- The user guide, README and the zip's `README.txt` now say what to do when the installer cannot
+  run because `%TEMP%` is blocked: the installer and the portable executable must unpack themselves
+  there before any of their own code runs, so use the zip and extract it into any writable folder.
 
 ## 0.10.0 - 2026-12-28
 

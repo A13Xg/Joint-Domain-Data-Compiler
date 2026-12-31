@@ -4,10 +4,13 @@
 // console, and a GPU that wedges before first paint leaves only a process in
 // Task Manager. These are exercised against real directories on disk.
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
 const {
+  APP_TEMP_DIR_NAME,
+  chooseTempDir,
+  isWritableDir,
   LAUNCH_STATE_FILE_NAME,
   LOG_FILE_NAME,
   MAX_LOG_BYTES,
@@ -131,6 +134,40 @@ rmSync(root, { recursive: true, force: true })
   check('JDDC_GPU=off forces software', decideRendering({}, { JDDC_GPU: 'off' }, []).software === true)
   check('--disable-gpu forces software without remembering it',
     decideRendering({}, {}, ['app.exe', '--disable-gpu']).software === true && decideRendering({}, {}, ['--disable-gpu']).remember === false)
+}
+
+// --- the temp folder: some locked-down installs forbid writing to %TEMP% ---
+{
+  const userData = join(root, 'temp-userdata')
+  const goodTemp = join(root, 'temp-good')
+  mkdirSync(goodTemp, { recursive: true })
+  const kept = chooseTempDir({ systemTemp: goodTemp, userDataDir: userData, env: {} })
+  check('a writable system temp folder is kept', kept.dir === goodTemp && kept.redirected === false)
+  check('the writability probe leaves nothing behind', readdirSync(goodTemp).length === 0)
+
+  const missingTemp = join(root, 'temp-missing', 'nested')
+  const fallback = chooseTempDir({ systemTemp: missingTemp, userDataDir: userData, env: {} })
+  check('an unusable system temp folder falls back to <userData>/tmp',
+    fallback.redirected === true && fallback.dir === join(userData, APP_TEMP_DIR_NAME) && existsSync(fallback.dir))
+  check('the fallback says why', /not writable/.test(fallback.reason ?? '') && fallback.reason.includes(missingTemp))
+  check('the fallback folder is itself writable', isWritableDir(fallback.dir).writable === true)
+
+  // A real read-only folder, where the platform enforces it (root ignores modes).
+  const lockedTemp = join(root, 'temp-locked')
+  mkdirSync(lockedTemp, { recursive: true })
+  chmodSync(lockedTemp, 0o555)
+  if (!isWritableDir(lockedTemp).writable) {
+    const locked = chooseTempDir({ systemTemp: lockedTemp, userDataDir: userData, env: {} })
+    check('a read-only system temp folder falls back to <userData>/tmp', locked.redirected === true && locked.dir === join(userData, APP_TEMP_DIR_NAME))
+  } else {
+    console.log('  [SKIP] read-only folder check: this user can write to a 0555 folder')
+  }
+  chmodSync(lockedTemp, 0o755)
+
+  const forced = join(root, 'temp-forced')
+  const override = chooseTempDir({ systemTemp: goodTemp, userDataDir: userData, env: { JDDC_TEMP_DIR: forced } })
+  check('JDDC_TEMP_DIR forces and creates a folder even when temp works',
+    override.redirected === true && override.dir === resolve(forced) && existsSync(forced))
 }
 
 rmSync(root, { recursive: true, force: true })

@@ -168,7 +168,45 @@ function decideRendering(previous, env = {}, argv = []) {
   return { software: false, reason: null, remember: false }
 }
 
+// The app's own scratch folder, under userData. Some locked-down machines do not
+// let programs write to (or load anything from) %TEMP%, and on those the zip
+// build must still run end to end, PDF export included.
+const APP_TEMP_DIR_NAME = 'tmp'
+
+/** True when a file can be created and removed in `dir`. */
+function isWritableDir(dir) {
+  try {
+    const probe = fs.mkdtempSync(path.join(dir, 'jddc-probe-'))
+    fs.rmSync(probe, { recursive: true, force: true })
+    return { writable: true, error: null }
+  } catch (error) {
+    return { writable: false, error: error instanceof Error ? error.message : String(error) }
+  }
+}
+
+/**
+ * Which folder the app, and Chromium under it, should use for temporary files.
+ * The system temp folder when it works; otherwise <userData>/tmp. JDDC_TEMP_DIR
+ * forces a folder, like JDDC_LOG_DIR does for the log. The folder is created.
+ * `redirected` says whether TEMP/TMP must be pointed away from `systemTemp`.
+ */
+function chooseTempDir({ systemTemp, userDataDir, env = {} }) {
+  if (env.JDDC_TEMP_DIR) {
+    const dir = path.resolve(env.JDDC_TEMP_DIR)
+    fs.mkdirSync(dir, { recursive: true })
+    return { dir, redirected: true, reason: 'JDDC_TEMP_DIR is set' }
+  }
+  const system = isWritableDir(systemTemp)
+  if (system.writable) return { dir: systemTemp, redirected: false, reason: null }
+  const dir = path.join(userDataDir, APP_TEMP_DIR_NAME)
+  fs.mkdirSync(dir, { recursive: true })
+  return { dir, redirected: true, reason: `the system temp folder ${systemTemp} is not writable (${system.error})` }
+}
+
 module.exports = {
+  APP_TEMP_DIR_NAME,
+  chooseTempDir,
+  isWritableDir,
   LAUNCH_PHASES,
   LAUNCH_STATE_FILE_NAME,
   LOG_FILE_NAME,

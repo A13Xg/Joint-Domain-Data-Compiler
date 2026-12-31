@@ -1029,6 +1029,18 @@ footer { border-top: 1px solid var(--line); margin-top: 40px; padding-top: 20px;
   </table></div>
   <p>All three share your settings, overlay library and logs, which live in your user profile.</p>
 
+  <h3>The installer or the portable build will not start (temp folder blocked)</h3>
+  <p>Some managed computers do not let programs write to, or run anything from, the Windows
+  temporary folder (<code>%TEMP%</code>). Both <code>Setup.exe</code> and <code>Portable.exe</code>
+  must unpack themselves there before any of their own code runs, so on those computers they fail
+  — often with <em>Error writing temporary file</em> — or are blocked outright, and no setting in
+  them can change that. Use the <strong>zip</strong> instead: extract it into any folder you can
+  write to (your Documents folder, another drive, a USB stick) and run it from there. It installs
+  nothing and never needs the temporary folder. If the app finds the temporary folder unusable,
+  it keeps its temporary files in <code>%APPDATA%\joint-domain-data-compiler\tmp</code> instead,
+  and the launch log says so on its <code>temp</code> line. To choose that folder yourself, set
+  <code>JDDC_TEMP_DIR</code> before starting the app.</p>
+
   <h3>The app takes a long time to start</h3>
   <p>On Windows the splash appears the instant you double-click, from a small launcher program,
   before the main program has even finished loading; the installer's shortcuts and the zip both
